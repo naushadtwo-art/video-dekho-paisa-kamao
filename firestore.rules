@@ -1,0 +1,468 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Verified admin email (requires email_verified == true to prevent spoofing)
+    function isAdmin() {
+      return isSignedIn() &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true &&
+        'email' in request.auth.token &&
+        request.auth.token.email == 'naushadtwo@gmail.com';
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- VALIDATION BLUEPRINTS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.deviceHash is string && data.deviceHash.size() >= 16 && data.deviceHash.size() <= 128 &&
+        data.userCoins is int && data.userCoins >= 0 && data.userCoins <= 1000000 &&
+        data.videosWatchedCount is int && data.videosWatchedCount >= 0 && data.videosWatchedCount <= 100000 &&
+        data.adsWatchedCount is int && data.adsWatchedCount >= 0 && data.adsWatchedCount <= 100000 &&
+        data.blocked is bool &&
+        (!('userUpiId' in data) || (data.userUpiId is string && data.userUpiId.size() <= 100)) &&
+        (!('dailyBonusDate' in data) || (data.dailyBonusDate is string && data.dailyBonusDate.size() <= 20)) &&
+        (!('blockReason' in data) || (data.blockReason is string && data.blockReason.size() <= 200));
+    }
+
+    function isValidDeviceLock(data, deviceHash) {
+      return data.deviceHash is string && data.deviceHash == deviceHash &&
+        data.deviceHash.size() >= 16 && data.deviceHash.size() <= 128 &&
+        data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128;
+    }
+
+    function isValidWatchedVideo(data, userId, videoId) {
+      return data.userId is string && data.userId == userId &&
+        data.videoId is string && data.videoId == videoId &&
+        data.coinsEarned is int && data.coinsEarned >= 0 && data.coinsEarned <= 250;
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.subtitle is string && data.subtitle.size() >= 1 && data.subtitle.size() <= 200 &&
+        data.amountCoins is int && data.amountCoins >= 0 && data.amountCoins <= 10000 &&
+        data.amountRupees is int && data.amountRupees >= 0 && data.amountRupees <= 5000 &&
+        data.txType in ['DAILY_BONUS', 'VIDEO', 'AD', 'TASK', 'SHARE', 'REFERRAL', 'WITHDRAWAL'];
+    }
+
+    function isValidUserWithdrawal(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.coinsSpent is int && data.coinsSpent >= 1000 && data.coinsSpent <= 1000000 &&
+        data.amountRupees is int && data.amountRupees >= 100 && data.amountRupees <= 100000 &&
+        // Enforce 1000 Coin = ₹100 server rate (10 coins per ₹1)
+        data.amountRupees * 10 <= data.coinsSpent &&
+        data.upiId is string && data.upiId.size() >= 4 && data.upiId.size() <= 100 &&
+        data.status in ['PENDING', 'PENDING_OWNER_APPROVAL', 'APPROVED', 'REJECTED'];
+    }
+
+    function isValidAdminConfig(data) {
+      return (!('ownerName' in data) || (data.ownerName is string && data.ownerName.size() <= 100)) &&
+        (!('bankAccountNumber' in data) || (data.bankAccountNumber is string && data.bankAccountNumber.size() <= 34)) &&
+        (!('ifscCode' in data) || (data.ifscCode is string && data.ifscCode.size() <= 15)) &&
+        data.upiOrPhonePe is string && data.upiOrPhonePe.size() >= 4 && data.upiOrPhonePe.size() <= 100 &&
+        data.todayAppOpens is int && data.todayAppOpens >= 0 &&
+        data.todayAdsWatched is int && data.todayAdsWatched >= 0 &&
+        data.todayEarningRupees is int && data.todayEarningRupees >= 0 &&
+        data.totalEarningRupees is int && data.totalEarningRupees >= 0 &&
+        data.availableBalanceRupees is int && data.availableBalanceRupees >= 0 &&
+        (!('companyAdGrossRupees' in data) || (data.companyAdGrossRupees is int && data.companyAdGrossRupees >= 0)) &&
+        (!('companyAdMalik70Rupees' in data) || (data.companyAdMalik70Rupees is int && data.companyAdMalik70Rupees >= 0)) &&
+        (!('companyAdCustomer30Rupees' in data) || (data.companyAdCustomer30Rupees is int && data.companyAdCustomer30Rupees >= 0)) &&
+        (!('videoGrossRupees' in data) || (data.videoGrossRupees is int && data.videoGrossRupees >= 0)) &&
+        (!('videoMalik70Rupees' in data) || (data.videoMalik70Rupees is int && data.videoMalik70Rupees >= 0)) &&
+        (!('videoCustomer30Rupees' in data) || (data.videoCustomer30Rupees is int && data.videoCustomer30Rupees >= 0));
+    }
+
+    function isValidAdminWithdrawal(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        data.amountRupees is int && data.amountRupees >= 1 && data.amountRupees <= 10000000 &&
+        data.destination is string && data.destination.size() >= 3 && data.destination.size() <= 150 &&
+        data.status in ['PENDING_24H', 'COMPLETED'];
+    }
+
+    // --- COLLECTION RULES ---
+
+    // 1. One account per phone hardware lock (immutable ownerUid; 2nd account triggers irreversible fraudBlocked=true)
+    match /deviceLocks/{deviceHash} {
+      allow get: if isSignedIn() && isValidId(deviceHash);
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        isValidId(deviceHash) &&
+        isValidDeviceLock(incoming(), deviceHash) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().keys().hasAll(['deviceHash', 'ownerUid', 'createdAt']) &&
+        incoming().keys().hasOnly(['deviceHash', 'ownerUid', 'createdAt']) &&
+        isValidTimestamp(incoming().createdAt);
+      allow update: if isSignedIn() &&
+        isValidId(deviceHash) &&
+        existing().get('fraudBlocked', false) == false &&
+        incoming().ownerUid == existing().ownerUid &&
+        existing().ownerUid != request.auth.uid &&
+        incoming().fraudBlocked == true &&
+        incoming().secondUid == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fraudBlocked', 'secondUid', 'blockedAt']) &&
+        isValidTimestamp(incoming().blockedAt);
+      allow delete: if false;
+    }
+
+    // 2. User profiles & server-checked coin wallets
+    match /users/{userId} {
+      allow get: if (isOwner(userId) || isAdmin()) && isValidId(userId);
+      allow list: if isAdmin();
+
+      // Anti-fraud create: cannot seed fake coins (max 100 welcome bonus), cannot self-unblock
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().userCoins <= 100 &&
+        incoming().videosWatchedCount == 0 &&
+        incoming().adsWatchedCount == 0 &&
+        incoming().blocked == false &&
+        incoming().keys().hasAll(['userId', 'deviceHash', 'userCoins', 'videosWatchedCount', 'adsWatchedCount', 'blocked', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'deviceHash', 'userCoins', 'videosWatchedCount', 'adsWatchedCount', 'userUpiId', 'dailyBonusDate', 'blocked', 'blockReason', 'createdAt', 'updatedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+
+      // Anti-fraud update: blocked users cannot earn/withdraw; coin step strictly bounded (+250 max)
+      allow update: if isValidId(userId) &&
+        isValidUserProfile(incoming()) && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().userId == existing().userId &&
+            incoming().deviceHash == existing().deviceHash &&
+            incoming().createdAt == existing().createdAt &&
+            isValidTimestamp(incoming().updatedAt) &&
+            existing().blocked == false &&
+            (
+              // Normal earn / redeem / profile update
+              (
+                incoming().blocked == false &&
+                incoming().userCoins - existing().userCoins <= 250 &&
+                incoming().videosWatchedCount - existing().videosWatchedCount >= 0 &&
+                incoming().videosWatchedCount - existing().videosWatchedCount <= 1 &&
+                incoming().adsWatchedCount - existing().adsWatchedCount >= 0 &&
+                incoming().adsWatchedCount - existing().adsWatchedCount <= 1 &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['userCoins', 'videosWatchedCount', 'adsWatchedCount', 'userUpiId', 'dailyBonusDate', 'updatedAt'])
+              ) ||
+              // Self-flag fraud block (terminal once blocked=true; cannot unblock themselves)
+              (
+                incoming().blocked == true &&
+                incoming().userCoins == existing().userCoins &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['blocked', 'blockReason', 'updatedAt'])
+              )
+            )
+          )
+        );
+
+      allow delete: if false;
+
+      // 3. Immutable video watch receipts (prevents claiming same video twice)
+      match /watchedVideos/{videoId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+          isValidId(videoId) &&
+          isValidWatchedVideo(incoming(), userId, videoId) &&
+          incoming().keys().hasAll(['userId', 'videoId', 'coinsEarned', 'watchedAt']) &&
+          incoming().keys().hasOnly(['userId', 'videoId', 'coinsEarned', 'watchedAt']) &&
+          isValidTimestamp(incoming().watchedAt);
+        allow update, delete: if false;
+      }
+
+      // 4. Append-only transaction history
+      match /transactions/{txId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+          isValidId(txId) &&
+          isValidTransaction(incoming(), userId) &&
+          incoming().keys().hasAll(['userId', 'title', 'subtitle', 'amountCoins', 'amountRupees', 'txType', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'subtitle', 'amountCoins', 'amountRupees', 'txType', 'createdAt']) &&
+          isValidTimestamp(incoming().createdAt);
+        allow update, delete: if false;
+      }
+
+      // 5. User UPI withdrawal requests (1000 Coin = ₹50)
+      match /withdrawals/{withdrawalId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+          isValidId(withdrawalId) &&
+          isValidUserWithdrawal(incoming(), userId) &&
+          incoming().status == 'PENDING_OWNER_APPROVAL' &&
+          incoming().keys().hasAll(['userId', 'coinsSpent', 'amountRupees', 'upiId', 'status', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'coinsSpent', 'amountRupees', 'upiId', 'status', 'createdAt']) &&
+          isValidTimestamp(incoming().createdAt);
+        allow update: if isAdmin() &&
+          isValidUserWithdrawal(incoming(), userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+        allow delete: if false;
+      }
+    }
+
+    // 5b. Owner approval queue for ALL user withdrawal requests (Malik YES required!)
+    match /withdrawalRequests/{requestId} {
+      allow get: if isValidId(requestId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(requestId) &&
+        isValidUserWithdrawal(incoming(), request.auth.uid) &&
+        incoming().status == 'PENDING_OWNER_APPROVAL' &&
+        incoming().keys().hasAll(['userId', 'coinsSpent', 'amountRupees', 'upiId', 'status', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'coinsSpent', 'amountRupees', 'upiId', 'status', 'createdAt']) &&
+        isValidTimestamp(incoming().createdAt);
+      allow update: if isAdmin() &&
+        isValidId(requestId) &&
+        incoming().userId == existing().userId &&
+        incoming().coinsSpent == existing().coinsSpent &&
+        incoming().amountRupees == existing().amountRupees &&
+        incoming().upiId == existing().upiId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().status in ['APPROVED', 'REJECTED'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedAt']) &&
+        (!('reviewedAt' in incoming()) || isValidTimestamp(incoming().reviewedAt));
+      allow delete: if false;
+    }
+
+    // 6. Admin-only payout settings & revenue stats (including 70/30 split breakdown)
+    match /adminConfig/{configId} {
+      allow get: if isAdmin() && isValidId(configId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(configId) &&
+        isValidAdminConfig(incoming()) &&
+        incoming().keys().hasAll(['upiOrPhonePe', 'todayAppOpens', 'todayAdsWatched', 'todayEarningRupees', 'totalEarningRupees', 'availableBalanceRupees', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerName', 'bankAccountNumber', 'ifscCode', 'upiOrPhonePe', 'todayAppOpens', 'todayAdsWatched', 'todayEarningRupees', 'totalEarningRupees', 'availableBalanceRupees', 'companyAdGrossRupees', 'companyAdMalik70Rupees', 'companyAdCustomer30Rupees', 'videoGrossRupees', 'videoMalik70Rupees', 'videoCustomer30Rupees', 'updatedAt']) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isAdmin() &&
+        isValidId(configId) &&
+        isValidAdminConfig(incoming()) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'bankAccountNumber', 'ifscCode', 'upiOrPhonePe', 'todayAppOpens', 'todayAdsWatched', 'todayEarningRupees', 'totalEarningRupees', 'availableBalanceRupees', 'companyAdGrossRupees', 'companyAdMalik70Rupees', 'companyAdCustomer30Rupees', 'videoGrossRupees', 'videoMalik70Rupees', 'videoCustomer30Rupees', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 7. Admin-only withdrawals (NO minimum limit: ₹1 to any amount)
+    match /adminWithdrawals/{withdrawalId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(withdrawalId) &&
+        isValidAdminWithdrawal(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().keys().hasAll(['ownerUid', 'amountRupees', 'destination', 'status', 'createdAt']) &&
+        incoming().keys().hasOnly(['ownerUid', 'amountRupees', 'destination', 'status', 'createdAt']) &&
+        isValidTimestamp(incoming().createdAt);
+      allow update: if isAdmin() &&
+        isValidAdminWithdrawal(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if false;
+    }
+
+    // 8. One-time Referral Bonus Ledger (50 coins when friend opens link & watches video)
+    match /referrals/{referralId} {
+      allow get: if isSignedIn() && isValidId(referralId);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(referralId) &&
+        incoming().referredUid == request.auth.uid &&
+        incoming().referrerCode is string &&
+        incoming().referrerCode.size() >= 4 &&
+        incoming().referrerCode.size() <= 32 &&
+        incoming().rewardCoins == 50 &&
+        incoming().keys().hasAll(['referredUid', 'referrerCode', 'rewardCoins', 'createdAt']) &&
+        incoming().keys().hasOnly(['referredUid', 'referrerCode', 'rewardCoins', 'createdAt']) &&
+        isValidTimestamp(incoming().createdAt);
+      allow update, delete: if false;
+    }
+
+    // 9. REAL Videos added by verified Malik (public read; admin-only publish/delete; +1 viewCount)
+    match /realVideos/{videoId} {
+      allow get, list: if true;
+      allow create: if isAdmin() &&
+        isValidId(videoId) &&
+        incoming().title is string && incoming().title.size() >= 2 && incoming().title.size() <= 140 &&
+        incoming().artistOrHero is string && incoming().artistOrHero.size() <= 100 &&
+        incoming().category in ['GAANE', 'NATAK', 'COMEDY', 'ROMANCHAK'] &&
+        incoming().videoUrl is string && incoming().videoUrl.size() >= 8 && incoming().videoUrl.size() <= 500 &&
+        incoming().viewCount is int && incoming().viewCount == 0 &&
+        incoming().keys().hasAll(['title', 'artistOrHero', 'category', 'videoUrl', 'viewCount', 'createdAt']) &&
+        incoming().keys().hasOnly(['title', 'artistOrHero', 'category', 'videoUrl', 'viewCount', 'createdAt']) &&
+        isValidTimestamp(incoming().createdAt);
+      allow update: if isValidId(videoId) && (
+        isAdmin() || (
+          isSignedIn() && (
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['viewCount']) &&
+              incoming().viewCount is int &&
+              incoming().viewCount == existing().viewCount + 1
+            ) || (
+              incoming().diff(existing()).affectedKeys().hasOnly(['likeCount']) &&
+              incoming().likeCount is int &&
+              incoming().likeCount >= 0 &&
+              incoming().likeCount >= existing().get('likeCount', 0) - 1 &&
+              incoming().likeCount <= existing().get('likeCount', 0) + 1
+            ) || (
+              incoming().diff(existing()).affectedKeys().hasOnly(['commentCount']) &&
+              incoming().commentCount is int &&
+              incoming().commentCount == existing().get('commentCount', 0) + 1
+            )
+          )
+        )
+      );
+      allow delete: if isAdmin();
+
+      // 9b. Real YouTube-style Comments on each video
+      match /comments/{commentId} {
+        allow get, list: if true;
+        allow create: if isSignedIn() &&
+          isValidId(commentId) &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().authorName is string && incoming().authorName.size() >= 1 && incoming().authorName.size() <= 60 &&
+          incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 400 &&
+          incoming().keys().hasAll(['authorUid', 'authorName', 'text', 'createdAt']) &&
+          incoming().keys().hasOnly(['authorUid', 'authorName', 'text', 'createdAt']) &&
+          isValidTimestamp(incoming().createdAt);
+        allow update: if false;
+        allow delete: if isAdmin() || (isSignedIn() && existing().authorUid == request.auth.uid);
+      }
+    }
+
+    // 10. REAL Company Ads added by verified Malik (public read; strictly admin-only publish/delete)
+    match /companyAds/{adId} {
+      allow get, list: if true;
+      allow create: if isAdmin() &&
+        isValidId(adId) &&
+        incoming().companyName is string && incoming().companyName.size() >= 2 && incoming().companyName.size() <= 120 &&
+        incoming().tagline is string && incoming().tagline.size() >= 2 && incoming().tagline.size() <= 240 &&
+        incoming().contactOrUrl is string && incoming().contactOrUrl.size() <= 300 &&
+        incoming().planLabel is string && incoming().planLabel.size() >= 2 && incoming().planLabel.size() <= 60 &&
+        incoming().durationSec is int && incoming().durationSec >= 5 && incoming().durationSec <= 60 &&
+        incoming().rewardCoinsPerView is int && incoming().rewardCoinsPerView >= 0 && incoming().rewardCoinsPerView <= 100 &&
+        incoming().active is bool &&
+        incoming().keys().hasAll(['companyName', 'tagline', 'contactOrUrl', 'planLabel', 'durationSec', 'rewardCoinsPerView', 'active', 'createdAt']) &&
+        incoming().keys().hasOnly(['companyName', 'tagline', 'contactOrUrl', 'planLabel', 'durationSec', 'rewardCoinsPerView', 'active', 'createdAt']) &&
+        isValidTimestamp(incoming().createdAt);
+      allow update: if isAdmin() && isValidId(adId);
+      allow delete: if isAdmin();
+    }
+
+    // 11. REAL Aggregate Public Counters (public read of live counts; strictly +1 increments for signed-in users)
+    match /publicStats/{docId} {
+      allow get: if docId == 'live';
+      allow list: if false;
+      allow create: if isAdmin() && docId == 'live' &&
+        incoming().totalVideoViews is int && incoming().totalVideoViews >= 0 &&
+        incoming().totalAdViews is int && incoming().totalAdViews >= 0 &&
+        incoming().keys().hasAll(['totalVideoViews', 'totalAdViews', 'updatedAt']) &&
+        incoming().keys().hasOnly(['totalVideoViews', 'totalAdViews', 'updatedAt']) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if docId == 'live' && (
+        isAdmin() || (
+          isSignedIn() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['totalVideoViews', 'totalAdViews', 'updatedAt']) &&
+          incoming().totalVideoViews is int &&
+          incoming().totalAdViews is int &&
+          incoming().totalVideoViews >= existing().totalVideoViews &&
+          incoming().totalVideoViews <= existing().totalVideoViews + 1 &&
+          incoming().totalAdViews >= existing().totalAdViews &&
+          incoming().totalAdViews <= existing().totalAdViews + 1 &&
+          isValidTimestamp(incoming().updatedAt)
+        )
+      );
+      allow delete: if false;
+    }
+
+    // 12. Pending User Video Submissions ("APNI VIDEO LAGWAO" — Malik YES required before live!)
+    match /videoSubmissions/{submissionId} {
+      allow get: if isValidId(submissionId) && (isAdmin() || (isSignedIn() && existing().submitterUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.submitterUid == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(submissionId) &&
+        incoming().submitterUid == request.auth.uid &&
+        incoming().title is string && incoming().title.size() >= 2 && incoming().title.size() <= 140 &&
+        incoming().submitterName is string && incoming().submitterName.size() >= 2 && incoming().submitterName.size() <= 80 &&
+        incoming().submitterPhone is string && incoming().submitterPhone.size() >= 8 && incoming().submitterPhone.size() <= 20 &&
+        incoming().category in ['GAANE', 'NATAK', 'COMEDY', 'ROMANCHAK'] &&
+        incoming().videoUrl is string && incoming().videoUrl.size() <= 500 &&
+        incoming().status == 'PENDING' &&
+        incoming().keys().hasAll(['submitterUid', 'title', 'submitterName', 'submitterPhone', 'category', 'videoUrl', 'status', 'createdAt']) &&
+        incoming().keys().hasOnly(['submitterUid', 'title', 'submitterName', 'submitterPhone', 'category', 'videoUrl', 'status', 'createdAt']) &&
+        isValidTimestamp(incoming().createdAt);
+      allow update: if isAdmin() &&
+        isValidId(submissionId) &&
+        incoming().status in ['APPROVED', 'REJECTED'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedAt']) &&
+        (!('reviewedAt' in incoming()) || isValidTimestamp(incoming().reviewedAt));
+      allow delete: if isAdmin();
+    }
+
+    // 13. Pending Company Ad Submissions ("APNA PRACHAR KARWAO" — Malik YES required before live!)
+    match /adSubmissions/{submissionId} {
+      allow get: if isValidId(submissionId) && (isAdmin() || (isSignedIn() && existing().submitterUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.submitterUid == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(submissionId) &&
+        incoming().submitterUid == request.auth.uid &&
+        incoming().companyName is string && incoming().companyName.size() >= 2 && incoming().companyName.size() <= 120 &&
+        incoming().contactNumber is string && incoming().contactNumber.size() >= 8 && incoming().contactNumber.size() <= 20 &&
+        incoming().planLabel is string && incoming().planLabel.size() >= 2 && incoming().planLabel.size() <= 60 &&
+        incoming().tagline is string && incoming().tagline.size() <= 240 &&
+        (!('utrNumber' in incoming()) || (incoming().utrNumber is string && incoming().utrNumber.size() <= 30)) &&
+        (!('mediaSummary' in incoming()) || (incoming().mediaSummary is string && incoming().mediaSummary.size() <= 120)) &&
+        incoming().status == 'PENDING' &&
+        incoming().keys().hasAll(['submitterUid', 'companyName', 'contactNumber', 'planLabel', 'tagline', 'status', 'createdAt']) &&
+        incoming().keys().hasOnly(['submitterUid', 'companyName', 'contactNumber', 'planLabel', 'tagline', 'utrNumber', 'mediaSummary', 'status', 'createdAt']) &&
+        isValidTimestamp(incoming().createdAt);
+      allow update: if isAdmin() &&
+        isValidId(submissionId) &&
+        incoming().status in ['APPROVED', 'REJECTED', 'BLOCKED_FAKE_UTR'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedAt']) &&
+        (!('reviewedAt' in incoming()) || isValidTimestamp(incoming().reviewedAt));
+      allow delete: if isAdmin();
+    }
+
+    // 14. Immutable UPI UTR Payment Receipts (prevents duplicate / reused UTR fraud)
+    match /usedUtrs/{utrKey} {
+      allow get: if isSignedIn() && isValidId(utrKey);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(utrKey) &&
+        incoming().submitterUid == request.auth.uid &&
+        incoming().utrNumber is string && incoming().utrNumber.size() >= 10 && incoming().utrNumber.size() <= 30 &&
+        incoming().companyName is string && incoming().companyName.size() >= 2 && incoming().companyName.size() <= 120 &&
+        incoming().keys().hasAll(['utrNumber', 'submitterUid', 'companyName', 'createdAt']) &&
+        incoming().keys().hasOnly(['utrNumber', 'submitterUid', 'companyName', 'createdAt']) &&
+        isValidTimestamp(incoming().createdAt);
+      allow update, delete: if false;
+    }
+  }
+}

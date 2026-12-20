@@ -1,0 +1,182 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account and server-checked coin wallet (1000 Coin = ₹100). Blocked accounts cannot earn or withdraw.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching path userId" },
+        "deviceHash": { "type": "string", "description": "SHA-256 hash of Android device ID ensuring one account per device" },
+        "userCoins": { "type": "integer", "description": "Server-bounded coin balance (max +250 per write step)" },
+        "videosWatchedCount": { "type": "integer", "description": "Unique entertainment videos completed" },
+        "adsWatchedCount": { "type": "integer", "description": "Company/sponsored ads completed" },
+        "userUpiId": { "type": "string", "description": "User UPI ID for ₹100 redemption requests" },
+        "dailyBonusDate": { "type": "string", "description": "Last claimed daily bonus YYYY-MM-DD" },
+        "blocked": { "type": "boolean", "description": "True if account is flagged for fake coin fraud" },
+        "blockReason": { "type": "string", "description": "Reason when blocked" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "deviceHash", "userCoins", "videosWatchedCount", "adsWatchedCount", "blocked", "createdAt", "updatedAt"]
+    },
+    "DeviceLock": {
+      "title": "DeviceLock",
+      "description": "Maps SHA-256 hashed phone ID to a single Firebase Auth UID so one phone runs only one account. If a second account tries to bind, fraudBlocked is set to true.",
+      "type": "object",
+      "properties": {
+        "deviceHash": { "type": "string", "description": "SHA-256 hash matching document ID" },
+        "ownerUid": { "type": "string", "description": "Single UID bound to this phone" },
+        "fraudBlocked": { "type": "boolean", "description": "True if a 2nd account attempted to bind this phone, locking both accounts" },
+        "secondUid": { "type": "string", "description": "UID of the 2nd account that triggered dual-account lock" },
+        "blockedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when dual-account fraud occurred" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["deviceHash", "ownerUid", "createdAt"]
+    },
+    "WatchedVideo": {
+      "title": "WatchedVideo",
+      "description": "Immutable receipt proving a video reward was claimed once. Duplicate claims are blocked by Firestore rules.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "videoId": { "type": "string", "description": "Matches document ID" },
+        "coinsEarned": { "type": "integer", "description": "Coins credited once (1..200)" },
+        "watchedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "videoId", "coinsEarned", "watchedAt"]
+    },
+    "RewardTransaction": {
+      "title": "RewardTransaction",
+      "description": "Append-only user coin ledger entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "title": { "type": "string", "description": "Entry title" },
+        "subtitle": { "type": "string", "description": "Entry details" },
+        "amountCoins": { "type": "integer", "description": "Coins added or spent" },
+        "amountRupees": { "type": "integer", "description": "Rupee equivalent at 1000 Coin = ₹100" },
+        "txType": { "type": "string", "enum": ["DAILY_BONUS", "VIDEO", "AD", "TASK", "WITHDRAWAL"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "title", "subtitle", "amountCoins", "amountRupees", "txType", "createdAt"]
+    },
+    "UserWithdrawal": {
+      "title": "UserWithdrawal",
+      "description": "User UPI withdrawal request (1000 Coin = ₹100).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "coinsSpent": { "type": "integer", "description": "Coins redeemed (must be >= 1000)" },
+        "amountRupees": { "type": "integer", "description": "Rupee payout (100 per 1000 coins)" },
+        "upiId": { "type": "string", "description": "User UPI ID" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "coinsSpent", "amountRupees", "upiId", "status", "createdAt"]
+    },
+    "AdminConfig": {
+      "title": "AdminConfig",
+      "description": "Owner payout settings and live 70/30 revenue totals. Restricted strictly to verified admin.",
+      "type": "object",
+      "properties": {
+        "ownerName": { "type": "string" },
+        "bankAccountNumber": { "type": "string" },
+        "ifscCode": { "type": "string" },
+        "upiOrPhonePe": { "type": "string" },
+        "todayAppOpens": { "type": "integer" },
+        "todayAdsWatched": { "type": "integer" },
+        "todayEarningRupees": { "type": "integer" },
+        "totalEarningRupees": { "type": "integer" },
+        "availableBalanceRupees": { "type": "integer" },
+        "companyAdGrossRupees": { "type": "integer" },
+        "companyAdMalik70Rupees": { "type": "integer" },
+        "companyAdCustomer30Rupees": { "type": "integer" },
+        "videoGrossRupees": { "type": "integer" },
+        "videoMalik70Rupees": { "type": "integer" },
+        "videoCustomer30Rupees": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["upiOrPhonePe", "todayAppOpens", "todayAdsWatched", "todayEarningRupees", "totalEarningRupees", "availableBalanceRupees", "updatedAt"]
+    },
+    "AdminWithdrawal": {
+      "title": "AdminWithdrawal",
+      "description": "Owner withdrawal history record with no minimum limit (₹1 to any amount).",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "amountRupees": { "type": "integer" },
+        "destination": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING_24H", "COMPLETED"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["ownerUid", "amountRupees", "destination", "status", "createdAt"]
+    },
+    "UsedUtr": {
+      "title": "UsedUtr",
+      "description": "Immutable UPI UTR receipt preventing duplicate or reused UTR payment claims.",
+      "type": "object",
+      "properties": {
+        "utrNumber": { "type": "string" },
+        "submitterUid": { "type": "string" },
+        "companyName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["utrNumber", "submitterUid", "companyName", "createdAt"]
+    },
+    "AdSubmission": {
+      "title": "AdSubmission",
+      "description": "Company ad request submitted with UPI UTR number awaiting Malik verification.",
+      "type": "object",
+      "properties": {
+        "submitterUid": { "type": "string" },
+        "companyName": { "type": "string" },
+        "contactNumber": { "type": "string" },
+        "planLabel": { "type": "string" },
+        "tagline": { "type": "string" },
+        "utrNumber": { "type": "string" },
+        "mediaSummary": { "type": "string", "description": "Summary of selected ad photo or video" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED", "BLOCKED_FAKE_UTR"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["submitterUid", "companyName", "contactNumber", "planLabel", "tagline", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User wallet and fraud-protection state"
+    },
+    "/deviceLocks/{deviceHash}": {
+      "schema": { "$ref": "#/entities/DeviceLock" },
+      "description": "One-account-per-phone hardware binding"
+    },
+    "/users/{userId}/watchedVideos/{videoId}": {
+      "schema": { "$ref": "#/entities/WatchedVideo" },
+      "description": "Immutable video watch receipts preventing repeat-watch rewards"
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/RewardTransaction" },
+      "description": "User coin transaction history"
+    },
+    "/users/{userId}/withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/UserWithdrawal" },
+      "description": "User UPI withdrawal requests (1000 Coin = ₹100)"
+    },
+    "/adminConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AdminConfig" },
+      "description": "Admin-only payout settings and revenue counters"
+    },
+    "/adminWithdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/AdminWithdrawal" },
+      "description": "Admin-only withdrawal records (no minimum limit)"
+    },
+    "/usedUtrs/{utrKey}": {
+      "schema": { "$ref": "#/entities/UsedUtr" },
+      "description": "Immutable UTR payment receipts preventing fake/duplicate UTR submissions"
+    },
+    "/adSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/AdSubmission" },
+      "description": "Company ad submissions with UTR verification for Malik approval"
+    }
+  }
+}

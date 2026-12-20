@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path
+        name="install_guide"
+        path="install_guide/" />
+    <cache-path
+        name="promo"
+        path="promo/" />
+</paths>

@@ -1,0 +1,6 @@
+{
+  "name": "Video Dekho Paisa Kamao",
+  "description": "Video Dekho, Ad Dekho, Roz Paisa Kamao! A yellow and green rewards app with custom ₹ Play logo, 3-second launch splash, video watching timer, daily tasks, and wallet tracker.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
