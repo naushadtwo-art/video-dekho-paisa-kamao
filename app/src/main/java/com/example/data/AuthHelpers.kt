@@ -18,6 +18,11 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseException
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.FirebaseTooManyRequestsException
+import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.PhoneAuthCredential
 import com.google.firebase.auth.PhoneAuthOptions
@@ -36,6 +41,18 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+fun formatLoggedInAccountLabel(user: FirebaseUser?): String {
+    if (user == null) return ""
+    val phone = user.phoneNumber?.trim().orEmpty()
+    val email = user.email?.trim().orEmpty()
+    return when {
+        phone.isNotBlank() && email.isNotBlank() -> "Phone: $phone • $email"
+        phone.isNotBlank() -> "Phone OTP: $phone"
+        email.isNotBlank() -> "Google: $email"
+        else -> "Verified Account"
+    }
 }
 
 /**
@@ -138,7 +155,7 @@ fun onGoogleSignInClicked(
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in fail hua, dobara koshish karein.")
+            onAuthError(e.localizedMessage ?: "Google Sign-In fail hua, dobara koshish karein.")
         }
     }
 }
@@ -162,10 +179,38 @@ fun signOutUser(
     }
 }
 
+private fun mapPhoneAuthErrorMessage(e: Exception, fallback: String): String {
+    return when (e) {
+        is FirebaseAuthInvalidCredentialsException -> {
+            val code = e.errorCode
+            if (code == "ERROR_INVALID_VERIFICATION_CODE" || code == "ERROR_SESSION_EXPIRED") {
+                "Galat ya purana OTP! Sahi 6-digit OTP daalein ya Dobara OTP bhejein."
+            } else {
+                "Galat Mobile Number ya Firebase app verification! Number check karein."
+            }
+        }
+        is FirebaseTooManyRequestsException ->
+            "Aaj ki SMS OTP limit poori ho gayi hai! Thodi der baad try karein ya Google Sign-In use karein."
+        is FirebaseNetworkException ->
+            "Internet band hai ya slow hai — network check karke dobara try karein."
+        is FirebaseAuthException -> {
+            when (e.errorCode) {
+                "ERROR_OPERATION_NOT_ALLOWED" ->
+                    "Firebase Console me Phone Sign-In abhi chalu nahi hai — Phone Auth enable karein ya Google Login karein."
+                "ERROR_APP_NOT_AUTHORIZED", "ERROR_INVALID_APP_CREDENTIAL", "ERROR_MISSING_CLIENT_IDENTIFIER" ->
+                    "Firebase me SHA-1 / Play Integrity check fail hua — google-services.json check karein."
+                else -> e.localizedMessage ?: fallback
+            }
+        }
+        else -> e.localizedMessage ?: fallback
+    }
+}
+
 fun sendPhoneOtp(
     context: Context,
     rawPhone: String,
-    onCodeSent: (verificationId: String) -> Unit,
+    resendToken: PhoneAuthProvider.ForceResendingToken? = null,
+    onCodeSent: (verificationId: String, token: PhoneAuthProvider.ForceResendingToken) -> Unit,
     onAutoVerified: () -> Unit,
     onError: (String) -> Unit,
     scope: CoroutineScope,
@@ -190,31 +235,33 @@ fun sendPhoneOtp(
                     throw e
                 } catch (e: Exception) {
                     Log.e("Auth", "Phone auto-verification failed", e)
-                    onError(e.localizedMessage ?: "OTP verification fail hua.")
+                    onError(mapPhoneAuthErrorMessage(e, "OTP verification fail hua."))
                 }
             }
         }
 
         override fun onVerificationFailed(e: FirebaseException) {
             Log.e("Auth", "Phone OTP send failed", e)
-            onError(e.localizedMessage ?: "OTP bhejne me dikkat aayi — mobile number check karein.")
+            onError(mapPhoneAuthErrorMessage(e, "OTP bhejne me dikkat aayi — mobile number check karein."))
         }
 
         override fun onCodeSent(
             verificationId: String,
             token: PhoneAuthProvider.ForceResendingToken,
         ) {
-            onCodeSent(verificationId)
+            onCodeSent(verificationId, token)
         }
     }
 
-    val options = PhoneAuthOptions.newBuilder(Firebase.auth)
+    val builder = PhoneAuthOptions.newBuilder(Firebase.auth)
         .setPhoneNumber(e164Phone)
         .setTimeout(60L, TimeUnit.SECONDS)
         .setActivity(activity)
         .setCallbacks(callbacks)
-        .build()
-    PhoneAuthProvider.verifyPhoneNumber(options)
+    if (resendToken != null) {
+        builder.setForceResendingToken(resendToken)
+    }
+    PhoneAuthProvider.verifyPhoneNumber(builder.build())
 }
 
 fun verifyPhoneOtpCode(
@@ -238,7 +285,7 @@ fun verifyPhoneOtpCode(
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Phone OTP sign-in failed", e)
-            onError(e.localizedMessage ?: "Galat OTP! Dobara check karke daalein.")
+            onError(mapPhoneAuthErrorMessage(e, "Galat OTP! Dobara check karke daalein."))
         }
     }
 }

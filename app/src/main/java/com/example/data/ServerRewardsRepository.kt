@@ -222,7 +222,7 @@ class ServerRewardsRepository(
 
     private fun requireUserId(): String =
         auth.currentUser?.uid
-            ?: throw IllegalStateException("Google Sign-In zaroori hai.")
+            ?: throw IllegalStateException("Mobile OTP ya Google Login zaroori hai.")
 
     fun isVerifiedOwnerAdmin(): Boolean {
         val user = auth.currentUser ?: return false
@@ -1195,7 +1195,11 @@ class ServerRewardsRepository(
             val uid = requireUserId()
             val cleanText = text.trim().take(400)
             require(cleanText.isNotEmpty()) { "Comment likhein" }
-            val authorName = (auth.currentUser?.displayName ?: auth.currentUser?.email?.substringBefore("@") ?: "Viewer")
+            val maskedPhone = auth.currentUser?.phoneNumber?.takeLast(4)?.takeIf { it.isNotBlank() }?.let { "User ••••$it" }
+            val authorName = (auth.currentUser?.displayName
+                ?: auth.currentUser?.email?.substringBefore("@")
+                ?: maskedPhone
+                ?: "Viewer")
                 .trim().take(60).ifBlank { "Viewer" }
             val commentRef = db.collection("realVideos").document(videoId).collection("comments").document()
             val videoRef = db.collection("realVideos").document(videoId)

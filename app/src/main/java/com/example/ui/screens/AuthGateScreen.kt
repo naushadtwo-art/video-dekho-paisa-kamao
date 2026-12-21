@@ -37,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PhoneLocked
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -50,10 +51,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import com.google.firebase.auth.PhoneAuthProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -95,9 +98,8 @@ import com.example.ui.theme.GoldHighlight
 import kotlinx.coroutines.delay
 
 /**
- * High-contrast Black & White Sign-In screen shown ONLY when user taps
- * "Paise Nikalo" / "UPI Me Nikalo" — with a LIVE auto-playing entertainment video strip
- * right below the Sign in button so visitors immediately see videos running and stay!
+ * High-contrast Black & White Sign-In gate shown before accessing Video Dekho Paisa Kamao.
+ * Supports both Mobile Number OTP Login and Google Sign-In, with a live video preview reel.
  */
 @Composable
 fun AuthGateScreen(
@@ -117,6 +119,15 @@ fun AuthGateScreen(
     var phoneInput by rememberSaveable { mutableStateOf("") }
     var otpCodeInput by rememberSaveable { mutableStateOf("") }
     var verificationId by rememberSaveable { mutableStateOf<String?>(null) }
+    var resendToken by remember { mutableStateOf<PhoneAuthProvider.ForceResendingToken?>(null) }
+    var resendCooldownSec by rememberSaveable { mutableIntStateOf(0) }
+
+    LaunchedEffect(verificationId, resendCooldownSec) {
+        if (verificationId != null && resendCooldownSec > 0) {
+            delay(1000L)
+            resendCooldownSec -= 1
+        }
+    }
 
     Box(
         modifier = modifier
@@ -182,11 +193,35 @@ fun AuthGateScreen(
                 shape = RoundedCornerShape(50),
                 border = BorderStroke(1.dp, GoldBright),
             ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = GoldHighlight,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.auth_login_first_banner),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = GoldHighlight,
+                    )
+                }
+            }
+
+            Surface(
+                color = Color(0xFF111827),
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(1.dp, Color(0xFF374151)),
+            ) {
                 Text(
                     text = stringResource(R.string.auth_fraud_badge),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = GoldHighlight,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    color = Color(0xFFE5E7EB),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
                 )
             }
 
@@ -262,6 +297,7 @@ fun AuthGateScreen(
                             phoneInput = input.filter { it.isDigit() }.take(10)
                             errorMessage = null
                         },
+                        enabled = !isLoading && verificationId == null,
                         label = { Text(stringResource(R.string.auth_phone_label)) },
                         prefix = { Text("+91 ", color = GoldHighlight, fontWeight = FontWeight.Bold) },
                         singleLine = true,
@@ -273,59 +309,97 @@ fun AuthGateScreen(
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White,
+                            disabledTextColor = Color(0xFFD1D5DB),
                             focusedBorderColor = GoldBright,
                             unfocusedBorderColor = Color(0xFF525252),
+                            disabledBorderColor = Color(0xFF3F3F46),
                             focusedLabelColor = GoldHighlight,
                             unfocusedLabelColor = Color(0xFFD1D5DB),
+                            disabledLabelColor = Color(0xFF9CA3AF),
                             cursorColor = GoldBright,
                         ),
                     )
 
-                    Button(
-                        onClick = {
-                            isLoading = true
-                            errorMessage = null
-                            infoMessage = null
-                            sendPhoneOtp(
-                                context = context,
-                                rawPhone = phoneInput,
-                                onCodeSent = { verId ->
-                                    isLoading = false
-                                    verificationId = verId
-                                    infoMessage = "+91 $phoneInput par 6-digit OTP bhej diya gaya hai!"
-                                },
-                                onAutoVerified = {
-                                    isLoading = false
-                                    onAuthSuccess()
-                                },
-                                onError = { msg ->
-                                    isLoading = false
-                                    errorMessage = msg
-                                },
-                                scope = scope,
-                            )
-                        },
-                        enabled = !isLoading && phoneInput.length == 10,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("send_otp_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = GoldBright,
-                            contentColor = Color.Black,
-                            disabledContainerColor = Color(0xFF262626),
-                            disabledContentColor = Color(0xFF9CA3AF),
-                        ),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = if (verificationId == null) {
-                                stringResource(R.string.auth_otp_send_cta)
-                            } else {
-                                "Dobara OTP Bhejo"
+                        Button(
+                            onClick = {
+                                isLoading = true
+                                errorMessage = null
+                                infoMessage = null
+                                sendPhoneOtp(
+                                    context = context,
+                                    rawPhone = phoneInput,
+                                    resendToken = resendToken,
+                                    onCodeSent = { verId, token ->
+                                        isLoading = false
+                                        verificationId = verId
+                                        resendToken = token
+                                        resendCooldownSec = 30
+                                        infoMessage = "+91 $phoneInput par 6-digit OTP bhej diya gaya hai!"
+                                    },
+                                    onAutoVerified = {
+                                        isLoading = false
+                                        onAuthSuccess()
+                                    },
+                                    onError = { msg ->
+                                        isLoading = false
+                                        errorMessage = msg
+                                    },
+                                    scope = scope,
+                                )
                             },
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        )
+                            enabled = !isLoading && phoneInput.length == 10 && (verificationId == null || resendCooldownSec == 0),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp)
+                                .testTag("send_otp_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = GoldBright,
+                                contentColor = Color.Black,
+                                disabledContainerColor = Color(0xFF262626),
+                                disabledContentColor = Color(0xFF9CA3AF),
+                            ),
+                        ) {
+                            Text(
+                                text = when {
+                                    verificationId == null -> stringResource(R.string.auth_otp_send_cta)
+                                    resendCooldownSec > 0 -> "Dobara OTP (${resendCooldownSec}s)"
+                                    else -> "Dobara OTP Bhejo"
+                                },
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                maxLines = 1,
+                            )
+                        }
+
+                        if (verificationId != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    verificationId = null
+                                    resendToken = null
+                                    resendCooldownSec = 0
+                                    otpCodeInput = ""
+                                    infoMessage = null
+                                    errorMessage = null
+                                },
+                                enabled = !isLoading,
+                                modifier = Modifier
+                                    .height(52.dp)
+                                    .testTag("change_phone_button"),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, Color(0xFF71717A)),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.auth_change_phone_cta),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
 
                     if (verificationId != null) {
@@ -461,6 +535,13 @@ fun AuthGateScreen(
                     )
                 }
             }
+
+            Text(
+                text = stringResource(R.string.auth_google_subtitle),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFFD1D5DB),
+                textAlign = TextAlign.Center,
+            )
 
             Spacer(modifier = Modifier.height(4.dp))
 

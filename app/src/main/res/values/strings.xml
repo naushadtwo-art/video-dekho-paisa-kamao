@@ -284,4 +284,9 @@
     <string name="video_30_percent_notice">Is Video se jo paisa aayega, uska 30% dekhne wale ko milega</string>
     <string name="video_30_percent_tumko">Is Video ki kamai ka 30% tumko milega (+30 Coin)</string>
     <string name="ad_upi_axl_instruction">Malik UPI: 8791502271@axl par paisa bhej ke UTR dalo</string>
+    <string name="auth_login_first_banner">Login ke baad hi Video Dekho Paisa Kamao khulega</string>
+    <string name="auth_change_phone_cta">Number Badlo</string>
+    <string name="auth_google_subtitle">1-Click Google Login • Turant App Kholo</string>
+    <string name="wallet_account_card_title">Firebase Verified Account</string>
+    <string name="wallet_logout_cta">Logout / Account Badlo</string>
 </resources>

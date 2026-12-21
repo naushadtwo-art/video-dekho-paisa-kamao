@@ -70,6 +70,7 @@ import com.example.data.ShareAndInstallHelper
 import com.example.data.SocialPlatform
 import com.example.data.attemptAutoSignIn
 import com.example.data.computeDeviceHash
+import com.example.data.formatLoggedInAccountLabel
 import com.example.data.signOutUser
 import com.example.model.AdOwnerType
 import com.example.model.MainTab
@@ -216,11 +217,16 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
         )
     }
 
-    // Sync server anti-fraud checks ONLY once signed in
+    // Sync server anti-fraud checks ONLY once signed in; reset sub-pages on sign out
     LaunchedEffect(currentUser?.uid) {
         if (currentUser != null) {
             showLoginPromptForWithdrawal = false
             viewModel.onAuthenticatedSessionStarted()
+        } else {
+            showCompanyAdPage = false
+            showBrandPartnerPage = false
+            showSubmitVideoPage = false
+            showPromotionPage = false
         }
     }
 
@@ -589,6 +595,10 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                                             uiState = uiState,
                                             onUserWithdrawUpi = { upi ->
                                                 requireSignInThenRun { viewModel.submitUserUpiWithdrawal(upi) }
+                                            },
+                                            loggedInAccountLabel = formatLoggedInAccountLabel(currentUser),
+                                            onSignOutClick = {
+                                                signOutUser(credentialManager, scope) { currentUser = null }
                                             },
                                         )
 

@@ -622,3 +622,46 @@ test("Used UTRs prevent duplicate UTR ad submissions and Malik can block fake UT
     })
   );
 });
+
+test("Phone OTP user (no email claim) can bind device, create profile, earn coins, and stays blocked from admin collections", async () => {
+  const PHONE_UID = "phone_user_919999999999";
+  const PHONE_DEVICE = "f1e2d3c4b5a6f1e2d3c4b5a6f1e2d3c4";
+  const phoneDb = testEnv.authenticatedContext(PHONE_UID, {
+    phone_number: "+919999999999",
+    firebase: { sign_in_provider: "phone" },
+  }).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  await assertSucceeds(
+    phoneDb.collection("deviceLocks").doc(PHONE_DEVICE).set({
+      deviceHash: PHONE_DEVICE,
+      ownerUid: PHONE_UID,
+      createdAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    phoneDb.collection("users").doc(PHONE_UID).set({
+      userId: PHONE_UID,
+      deviceHash: PHONE_DEVICE,
+      userCoins: 0,
+      videosWatchedCount: 0,
+      adsWatchedCount: 0,
+      blocked: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    phoneDb.collection("users").doc(PHONE_UID).update({
+      userCoins: 30,
+      videosWatchedCount: 1,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Phone user still strictly denied admin collections
+  await assertFails(phoneDb.collection("adminConfig").doc("payout").get());
+  await assertFails(phoneDb.collection("adminWithdrawals").get());
+});
