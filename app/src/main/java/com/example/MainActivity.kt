@@ -98,12 +98,16 @@ import com.example.ui.screens.WalletScreen
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.VideoDekhoTheme
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (FirebaseApp.getApps(this).isEmpty()) {
+            FirebaseApp.initializeApp(this)
+        }
         enableEdgeToEdge()
         val initialRefCode = intent?.data?.getQueryParameter("ref").orEmpty()
         setContent {

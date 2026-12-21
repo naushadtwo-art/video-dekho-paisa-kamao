@@ -253,15 +253,22 @@ fun sendPhoneOtp(
         }
     }
 
-    val builder = PhoneAuthOptions.newBuilder(Firebase.auth)
-        .setPhoneNumber(e164Phone)
-        .setTimeout(60L, TimeUnit.SECONDS)
-        .setActivity(activity)
-        .setCallbacks(callbacks)
-    if (resendToken != null) {
-        builder.setForceResendingToken(resendToken)
+    try {
+        val builder = PhoneAuthOptions.newBuilder(Firebase.auth)
+            .setPhoneNumber(e164Phone)
+            .setTimeout(60L, TimeUnit.SECONDS)
+            .setActivity(activity)
+            .setCallbacks(callbacks)
+        if (resendToken != null) {
+            builder.setForceResendingToken(resendToken)
+        }
+        PhoneAuthProvider.verifyPhoneNumber(builder.build())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.e("Auth", "Phone OTP setup failed", e)
+        onError(mapPhoneAuthErrorMessage(e, "OTP start karne me dikkat aayi — google-services.json check karein."))
     }
-    PhoneAuthProvider.verifyPhoneNumber(builder.build())
 }
 
 fun verifyPhoneOtpCode(
@@ -276,9 +283,13 @@ fun verifyPhoneOtpCode(
         onError("Sahi 6-digit OTP daalein.")
         return
     }
-    val credential = PhoneAuthProvider.getCredential(verificationId, cleanCode)
+    if (verificationId.isBlank()) {
+        onError("Pehle OTP Bhejo dabayein.")
+        return
+    }
     scope.launch {
         try {
+            val credential = PhoneAuthProvider.getCredential(verificationId, cleanCode)
             Firebase.auth.signInWithCredential(credential).await()
             onSuccess()
         } catch (e: CancellationException) {

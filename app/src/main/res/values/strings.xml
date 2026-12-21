@@ -1,4 +1,4 @@
-<resources>     <string name="default_web_client_id">123456789012-abc.apps.googleusercontent.com</string>
+<resources>
     <string name="app_name">Video Dekho Paisa Kamao</string>
     <string name="app_tagline">Video Dekho, Ad Dekho, Roz Paisa Kamao!</string>
     <string name="splash_headline">Video Dekho Paisa Kamao - ₹1000 Tak Kamao!</string>
