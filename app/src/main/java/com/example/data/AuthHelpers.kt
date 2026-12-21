@@ -12,12 +12,12 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
-import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseException
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.FirebaseTooManyRequestsException
@@ -25,6 +25,7 @@ import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.auth.PhoneAuthCredential
 import com.google.firebase.auth.PhoneAuthOptions
 import com.google.firebase.auth.PhoneAuthProvider
@@ -70,14 +71,48 @@ fun computeDeviceHash(context: Context): String {
     return digest.joinToString("") { "%02x".format(it) }
 }
 
+private fun ensureFirebaseReady(context: Context): Boolean =
+    try {
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            FirebaseApp.initializeApp(context) != null
+        } else {
+            true
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+@SuppressLint("DiscouragedApi")
 private fun resolveWebClientId(context: Context): String? =
     try {
-        context.getString(R.string.default_web_client_id)
-            .trim()
-            .takeIf { it.isNotBlank() && !it.startsWith("123456789012-") }
+        val resId = context.resources.getIdentifier(
+            "default_web_client_id",
+            "string",
+            context.packageName,
+        )
+        if (resId == 0) {
+            null
+        } else {
+            context.getString(resId)
+                .trim()
+                .takeIf { it.isNotBlank() && !it.startsWith("123456789012-") }
+        }
     } catch (_: Exception) {
         null
     }
+
+private suspend fun signInWithGoogleOAuthProvider(activity: Activity) {
+    val auth = Firebase.auth
+    val pendingResult = auth.pendingAuthResult
+    if (pendingResult != null) {
+        pendingResult.await()
+        return
+    }
+    val provider = OAuthProvider.newBuilder("google.com")
+        .addCustomParameter("prompt", "select_account")
+        .build()
+    auth.startActivityForSignInWithProvider(activity, provider).await()
+}
 
 fun attemptAutoSignIn(
     context: Context,
@@ -86,6 +121,10 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope,
 ) {
+    if (!ensureFirebaseReady(context)) {
+        onUnauthenticated()
+        return
+    }
     if (Firebase.auth.currentUser != null) {
         onAuthSuccess()
         return
@@ -132,34 +171,54 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {},
 ) {
+    if (!ensureFirebaseReady(context)) {
+        onAuthError("Firebase initialize nahi hua — app/google-services.json ke sath build karein.")
+        return
+    }
     val activity = context.findActivity() ?: run {
         onAuthError("Activity context nahi mila — dobara koshish karein.")
         return
     }
-    val clientId = resolveWebClientId(context) ?: run {
-        onAuthError("Asli google-services.json nahi mili (default_web_client_id missing). App folder me google-services.json daalkar rebuild karein.")
-        return
-    }
-    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(signInOption)
-        .build()
+    val clientId = resolveWebClientId(context)
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
+            if (clientId != null) {
+                val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+                val request = GetCredentialRequest.Builder()
+                    .addCredentialOption(signInOption)
+                    .build()
+                try {
+                    val cred = credentialManager.getCredential(activity, request).credential
+                    if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                        val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+                        Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                        onAuthSuccess()
+                        return@launch
+                    } else {
+                        onAuthError("Unexpected credential type mila.")
+                        return@launch
+                    }
+                } catch (e: NoCredentialException) {
+                    Log.w("Auth", "Credential Manager unavailable or no matching credential; falling back to Firebase Google OAuth: ${e.message}")
+                    signInWithGoogleOAuthProvider(activity)
+                    onAuthSuccess()
+                    return@launch
+                }
             } else {
-                onAuthError("Unexpected credential type mila.")
+                signInWithGoogleOAuthProvider(activity)
+                onAuthSuccess()
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
             onAuthCancelled()
-        } catch (e: NoCredentialException) {
-            Log.w("Auth", "No Google credentials available: ${e.message}", e)
-            onAuthError("Google account nahi mila ya Firebase SHA-1 / Google Sign-In match nahi hua.")
+        } catch (e: FirebaseAuthException) {
+            if (e.errorCode == "ERROR_WEB_CONTEXT_CANCELED") {
+                Log.w("Auth", "Google OAuth web flow cancelled by user: ${e.message}")
+                onAuthCancelled()
+            } else {
+                Log.e("Auth", "Firebase Google Sign-In failed (${e.errorCode})", e)
+                onAuthError(e.localizedMessage ?: "Google Sign-In fail hua, dobara koshish karein.")
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -181,7 +240,7 @@ fun signOutUser(
             } catch (e: Exception) {
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                runCatching { Firebase.auth.signOut() }
                 onComplete()
             }
         }
@@ -224,6 +283,10 @@ fun sendPhoneOtp(
     onError: (String) -> Unit,
     scope: CoroutineScope,
 ) {
+    if (!ensureFirebaseReady(context)) {
+        onError("Firebase initialize nahi hua — app/google-services.json ke sath build karein.")
+        return
+    }
     val digits = rawPhone.filter(Char::isDigit).takeLast(10)
     if (digits.length != 10) {
         onError("Sahi 10-digit Mobile Number daalein.")

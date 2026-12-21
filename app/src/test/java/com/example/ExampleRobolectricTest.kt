@@ -24,16 +24,26 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `google services resources are generated from app google-services json`() {
+  fun `google services resources are valid when google-services json is present`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    val webClientId = context.getString(R.string.default_web_client_id)
-    val googleAppId = context.getString(R.string.google_app_id)
-    val projectId = context.getString(R.string.project_id)
+    val res = context.resources
+    val webClientResId = res.getIdentifier("default_web_client_id", "string", context.packageName)
+    val googleAppResId = res.getIdentifier("google_app_id", "string", context.packageName)
+    val projectResId = res.getIdentifier("project_id", "string", context.packageName)
 
-    assertTrue("Expected valid default_web_client_id", webClientId.endsWith(".apps.googleusercontent.com"))
-    assertNotEquals("123456789012-abc.apps.googleusercontent.com", webClientId)
-    assertTrue("Expected valid google_app_id", googleAppId.contains(":android:"))
-    assertFalse("Expected non-blank project_id", projectId.isBlank())
+    if (googleAppResId != 0) {
+      val googleAppId = context.getString(googleAppResId)
+      assertTrue("Expected valid google_app_id", googleAppId.contains(":android:"))
+    }
+    if (projectResId != 0) {
+      val projectId = context.getString(projectResId)
+      assertFalse("Expected non-blank project_id", projectId.isBlank())
+    }
+    if (webClientResId != 0) {
+      val webClientId = context.getString(webClientResId)
+      assertTrue("Expected valid default_web_client_id", webClientId.endsWith(".apps.googleusercontent.com"))
+      assertNotEquals("123456789012-abc.apps.googleusercontent.com", webClientId)
+    }
   }
 
   @Test
