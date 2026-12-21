@@ -21,6 +21,7 @@ import com.example.model.isAllowedVideoContent
 import com.example.model.isPlausibleRealUtr
 import com.example.model.maskUpiId
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentId
@@ -222,7 +223,7 @@ class ServerRewardsRepository(
         },
     )
 
-    private val auth = Firebase.auth
+    private val auth get() = Firebase.auth
 
     private fun requireUserId(): String =
         auth.currentUser?.uid
@@ -1723,5 +1724,13 @@ class ServerRewardsRepository(
 
     companion object {
         const val ADMIN_EMAIL = "naushadtwo@gmail.com"
+
+        fun createOrNull(context: Context): ServerRewardsRepository? = runCatching {
+            if (FirebaseApp.getApps(context).isEmpty() && FirebaseApp.initializeApp(context) == null) {
+                null
+            } else {
+                ServerRewardsRepository(context)
+            }
+        }.getOrNull()
     }
 }

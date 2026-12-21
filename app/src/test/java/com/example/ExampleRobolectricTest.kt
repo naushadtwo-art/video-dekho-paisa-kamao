@@ -57,4 +57,16 @@ class ExampleRobolectricTest {
     assertTrue("MainActivity should stay active", !activity.isFinishing)
     controller.pause().stop().destroy()
   }
+
+  @Test
+  fun `main activity launches cleanly even when firebase app is uninitialized`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    FirebaseApp.getApps(context).toList().forEach { app ->
+      runCatching { app.delete() }
+    }
+    val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+    val activity = controller.get()
+    assertTrue("MainActivity should stay active without FirebaseApp", !activity.isFinishing)
+    controller.pause().stop().destroy()
+  }
 }

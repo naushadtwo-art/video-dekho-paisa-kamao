@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -100,6 +101,7 @@ import com.example.ui.theme.VideoDekhoTheme
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 
 class MainActivity : ComponentActivity() {
@@ -160,13 +162,27 @@ private val destinations = listOf(
     ),
 )
 
+private fun isFirebaseReady(context: Context): Boolean = runCatching {
+    if (FirebaseApp.getApps(context).isEmpty()) {
+        FirebaseApp.initializeApp(context) != null
+    } else {
+        true
+    }
+}.getOrDefault(false)
+
+private fun safeCurrentUser(context: Context): FirebaseUser? =
+    if (isFirebaseReady(context)) runCatching { Firebase.auth.currentUser }.getOrNull() else null
+
 @Composable
 private fun VideoDekhoApp(initialRefCode: String = "") {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val storage = remember(context) { LocalRewardsStorage(context) }
-    val serverRepo = remember(context) { ServerRewardsRepository(context) }
+    val firebaseReady = remember(context) { isFirebaseReady(context) }
+    val serverRepo = remember(context, firebaseReady) {
+        if (firebaseReady) ServerRewardsRepository.createOrNull(context) else null
+    }
     val deviceHash = remember(context) { computeDeviceHash(context) }
     val viewModel: RewardsViewModel = viewModel(
         factory = RewardsViewModel.factory(
@@ -191,7 +207,7 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
         }
     }
 
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var currentUser by remember { mutableStateOf(safeCurrentUser(context)) }
     var showLoginPromptForWithdrawal by remember { mutableStateOf(false) }
     var showCompanyAdPage by rememberSaveable { mutableStateOf(false) }
     var showBrandPartnerPage by rememberSaveable { mutableStateOf(false) }
@@ -199,25 +215,28 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
     var showPromotionPage by rememberSaveable { mutableStateOf(false) }
     var selectedAdOwnerTypeName by rememberSaveable { mutableStateOf(AdOwnerType.SELF.name) }
 
-    // Track auth state changes
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            val user = auth.currentUser
+    // Track auth state changes safely
+    DisposableEffect(firebaseReady) {
+        if (!firebaseReady) return@DisposableEffect onDispose {}
+        val auth = runCatching { Firebase.auth }.getOrNull() ?: return@DisposableEffect onDispose {}
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            val user = firebaseAuth.currentUser
             currentUser = user
             if (user == null) {
                 viewModel.resetSessionOnSignOut()
             }
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        auth.addAuthStateListener(listener)
+        onDispose { auth.removeAuthStateListener(listener) }
     }
 
     // Silent background auto sign-in attempt; if unauthenticated, AuthGateScreen handles OTP or Google Sign-In
-    LaunchedEffect(Unit) {
+    LaunchedEffect(firebaseReady) {
+        if (!firebaseReady) return@LaunchedEffect
         attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+            onAuthSuccess = { currentUser = safeCurrentUser(context) },
             onUnauthenticated = {},
             scope = scope,
         )
@@ -293,7 +312,7 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                     previewVideos = uiState.videos,
                     allowDismiss = false,
                     onAuthSuccess = {
-                        currentUser = Firebase.auth.currentUser
+                        currentUser = safeCurrentUser(context)
                         showLoginPromptForWithdrawal = false
                     },
                     onDismiss = {},

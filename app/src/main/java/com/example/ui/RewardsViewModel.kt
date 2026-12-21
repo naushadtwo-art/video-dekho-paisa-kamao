@@ -27,6 +27,7 @@ import com.example.model.defaultSampleVideos
 import com.example.model.isPlausibleRealUtr
 import com.example.model.maskUpiId
 import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -61,6 +62,9 @@ class RewardsViewModel(
         startCooldownTicker()
         observePublicRealCatalogs()
     }
+
+    private fun safeCurrentUser(): FirebaseUser? =
+        runCatching { Firebase.auth.currentUser }.getOrNull()
 
     private fun observePublicRealCatalogs() {
         val repo = serverRepo ?: return
@@ -298,7 +302,7 @@ class RewardsViewModel(
      */
     fun onAuthenticatedSessionStarted() {
         if (serverBound) return
-        val uid = Firebase.auth.currentUser?.uid.orEmpty()
+        val uid = safeCurrentUser()?.uid.orEmpty()
         if (uid.isBlank()) return
         serverBound = true
 
@@ -603,7 +607,7 @@ class RewardsViewModel(
         val companyIncrementRupees = if (activeAd != null) malik70Rupees else 0
         val ownerRevenueAdded = malik70Rupees
 
-        if (Firebase.auth.currentUser != null) {
+        if (safeCurrentUser() != null) {
             viewModelScope.launch {
                 serverRepo?.incrementPublicStats(addVideoView = false, addAdView = true)
                 if (awardCoins > 0) {
@@ -820,7 +824,7 @@ class RewardsViewModel(
 
         // Anti fake-coin sanity check
         if (video.rewardCoins > 250 || video.rewardCoins < 0) {
-            if (Firebase.auth.currentUser != null) {
+            if (safeCurrentUser() != null) {
                 viewModelScope.launch { serverRepo?.flagAccountBlocked("Fake coin attempt detected") }
             }
             _uiState.update {
@@ -838,7 +842,7 @@ class RewardsViewModel(
         val awardCoins = RevenueSplitCalculator.customerRupeesToCoins(customer30Rupees)
             .coerceAtLeast(RewardsUiState.VIDEO_WATCH_REWARD_COINS)
 
-        if (Firebase.auth.currentUser != null) {
+        if (safeCurrentUser() != null) {
             viewModelScope.launch {
                 if (!video.isSample) {
                     serverRepo?.incrementRealVideoView(video.id)
@@ -981,7 +985,7 @@ class RewardsViewModel(
         val coinsToRedeem = RewardsUiState.USER_MIN_WITHDRAW_COINS
         val rupeesValue = RewardsUiState.USER_MIN_WITHDRAW_RUPEES
 
-        if (Firebase.auth.currentUser != null) {
+        if (safeCurrentUser() != null) {
             viewModelScope.launch {
                 serverRepo?.submitUserUpiWithdrawal(cleanUpi, state.userCoins, coinsToRedeem, rupeesValue)
             }
@@ -991,7 +995,7 @@ class RewardsViewModel(
             val newCoins = (current.userCoins - coinsToRedeem).coerceAtLeast(0)
             val wd = UserWithdrawalRecord(
                 id = UUID.randomUUID().toString(),
-                userId = Firebase.auth.currentUser?.uid.orEmpty(),
+                userId = safeCurrentUser()?.uid.orEmpty(),
                 coinsSpent = coinsToRedeem,
                 amountRupees = rupeesValue,
                 upiId = cleanUpi,
@@ -1043,7 +1047,7 @@ class RewardsViewModel(
         approve: Boolean,
     ) {
         val newStatus = if (approve) WithdrawalStatus.APPROVED else WithdrawalStatus.REJECTED
-        if (Firebase.auth.currentUser != null) {
+        if (safeCurrentUser() != null) {
             viewModelScope.launch {
                 serverRepo?.reviewWithdrawalRequest(requestId, targetUserId, approve)
             }
@@ -1140,7 +1144,7 @@ class RewardsViewModel(
         )
         storage?.savePayoutSettings(cleaned)
         val admin = _uiState.value.adminState
-        if (Firebase.auth.currentUser != null) {
+        if (safeCurrentUser() != null) {
             viewModelScope.launch {
                 serverRepo?.saveAdminConfig(
                     cleaned,
@@ -1185,7 +1189,7 @@ class RewardsViewModel(
                 "PhonePe / UPI • $maskedUpi"
         }
 
-        if (Firebase.auth.currentUser != null) {
+        if (safeCurrentUser() != null) {
             viewModelScope.launch {
                 serverRepo?.recordAdminWithdrawal(amount, destination)
                 serverRepo?.saveAdminConfig(
@@ -1269,7 +1273,7 @@ class RewardsViewModel(
         if (state.isAccountBlocked) return
         val shareCoins = RewardsUiState.SHARE_REWARD_COINS
 
-        if (Firebase.auth.currentUser != null) {
+        if (safeCurrentUser() != null) {
             viewModelScope.launch {
                 serverRepo?.claimShareBonus(state.userCoins, shareCoins)
             }
@@ -1426,7 +1430,7 @@ class RewardsViewModel(
         videoUrl: String,
     ) {
         val repo = serverRepo ?: return
-        if (Firebase.auth.currentUser == null) {
+        if (safeCurrentUser() == null) {
             _uiState.update {
                 it.copy(toastMessage = "WhatsApp khul gaya! Server queue ke liye Sign in zaroori hai.")
             }
@@ -1462,7 +1466,7 @@ class RewardsViewModel(
             return
         }
         val repo = serverRepo ?: return
-        if (Firebase.auth.currentUser == null) {
+        if (safeCurrentUser() == null) {
             _uiState.update {
                 it.copy(toastMessage = "Ad bhejne ke liye pehle Sign in karein.")
             }
@@ -1649,7 +1653,7 @@ class RewardsViewModel(
                 },
             )
         }
-        if (Firebase.auth.currentUser != null && !video.isSample) {
+        if (safeCurrentUser() != null && !video.isSample) {
             viewModelScope.launch {
                 serverRepo?.updateRealVideoLike(video.id, newLikeCount)
             }
@@ -1720,7 +1724,7 @@ class RewardsViewModel(
     companion object {
         fun factory(
             storage: LocalRewardsStorage,
-            serverRepo: ServerRewardsRepository,
+            serverRepo: ServerRewardsRepository?,
             deviceHash: String,
             securityInspector: () -> SecurityCheckResult,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
