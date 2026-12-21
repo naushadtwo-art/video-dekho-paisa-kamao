@@ -11,6 +11,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -69,6 +70,15 @@ fun computeDeviceHash(context: Context): String {
     return digest.joinToString("") { "%02x".format(it) }
 }
 
+private fun resolveWebClientId(context: Context): String? =
+    try {
+        context.getString(R.string.default_web_client_id)
+            .trim()
+            .takeIf { it.isNotBlank() && !it.startsWith("123456789012-") }
+    } catch (_: Exception) {
+        null
+    }
+
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,
@@ -84,9 +94,7 @@ fun attemptAutoSignIn(
         onUnauthenticated()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = resolveWebClientId(context) ?: run {
         onUnauthenticated()
         return
     }
@@ -128,10 +136,8 @@ fun onGoogleSignInClicked(
         onAuthError("Activity context nahi mila — dobara koshish karein.")
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-        onAuthError("Google Sign-In config missing: default_web_client_id")
+    val clientId = resolveWebClientId(context) ?: run {
+        onAuthError("Asli google-services.json nahi mili (default_web_client_id missing). App folder me google-services.json daalkar rebuild karein.")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -151,6 +157,9 @@ fun onGoogleSignInClicked(
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
             onAuthCancelled()
+        } catch (e: NoCredentialException) {
+            Log.w("Auth", "No Google credentials available: ${e.message}", e)
+            onAuthError("Google account nahi mila ya Firebase SHA-1 / Google Sign-In match nahi hua.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -1,7 +1,7 @@
 {
   "firestore": [
     {
-      "database": "ai-studio-android-videodek-405b0e1a-2e6e-499d-b17b-d132e4e83599",
+      "database": "(default)",
       "rules": "firestore.rules"
     }
   ],
