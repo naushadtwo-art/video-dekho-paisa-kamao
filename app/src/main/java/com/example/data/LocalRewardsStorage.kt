@@ -412,6 +412,14 @@ class LocalRewardsStorage(context: Context) {
             .apply()
     }
 
+    fun clearDualAccountBlock() {
+        prefs.edit()
+            .remove(KEY_DEVICE_DUAL_BLOCKED)
+            .remove(KEY_DEVICE_DUAL_REASON)
+            .remove(KEY_BOUND_UID)
+            .apply()
+    }
+
     fun isDeviceDualAccountBlocked(): Boolean = prefs.getBoolean(KEY_DEVICE_DUAL_BLOCKED, false)
 
     fun loadDeviceDualBlockReason(): String =

@@ -12,14 +12,14 @@
     <string name="cd_clear_search">Search saaf karein</string>
     <string name="cd_wallet_balance">Wallet balance</string>
     <string name="auth_title">Safe Account Login</string>
-    <string name="auth_subtitle">Ek phone se sirf 1 account chalega. 2 account banane par dono block ho jayenge.</string>
+    <string name="auth_subtitle">Mobile Number OTP ya Google Account se Login karein — turant aapki ID banegi aur Home Screen khulega!</string>
     <string name="auth_google_cta">Sign in with Google</string>
     <string name="auth_phone_otp_title">Mobile Number OTP Login</string>
     <string name="auth_phone_label">10-Digit Mobile Number</string>
     <string name="auth_otp_send_cta">OTP Bhejo</string>
     <string name="auth_otp_code_label">6-Digit OTP Daalein</string>
     <string name="auth_otp_verify_cta">OTP Verify &amp; Login</string>
-    <string name="auth_fraud_badge">1 Phone = 1 Account • Anti-Fraud Active</string>
+    <string name="auth_fraud_badge">Phone OTP + Google Account • Dono Se ID Banegi</string>
     <string name="device_locked_title">Ek Phone = Sirf 1 Account</string>
     <string name="device_locked_message">1 Phone se 2 Account banaye — Dono Account Block ho gaye hain!</string>
     <string name="account_blocked_title">Account Block Ho Gaya</string>

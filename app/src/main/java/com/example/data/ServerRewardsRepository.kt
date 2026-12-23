@@ -235,9 +235,8 @@ class ServerRewardsRepository(
     }
 
     /**
-     * Checks & binds one-account-per-phone hardware lock in Firestore and ensures user profile exists.
-     * If a 2nd account logs in from the same phone, irreversibly sets fraudBlocked=true on the
-     * hardware lock AND flags both accounts as blocked.
+     * Ensures user profile ID exists in Firestore for both Phone OTP and Google Sign-In accounts
+     * and records deviceLocks/{deviceHash} on first bind without locking out account switching.
      */
     suspend fun bindDeviceAndEnsureUser(deviceHash: String): DeviceBindResult {
         val uid = try {
@@ -247,63 +246,24 @@ class ServerRewardsRepository(
         }
         val lockPath = "deviceLocks/$deviceHash"
         val userPath = "users/$uid"
-        val dualReason = "1 Phone se 2 Account banaye — Dono Account Block ho gaye!"
         return try {
-            val lockRef = db.collection("deviceLocks").document(deviceHash)
-            val lockSnap = lockRef.get().await()
             val userRef = db.collection("users").document(uid)
             val userSnap = userRef.get().await()
 
-            if (lockSnap.exists()) {
-                val alreadyFraudBlocked = lockSnap.getBoolean("fraudBlocked") ?: false
-                val boundUid = lockSnap.getString("ownerUid") ?: ""
-                if (alreadyFraudBlocked || (boundUid.isNotBlank() && boundUid != uid)) {
-                    if (boundUid.isNotBlank() && boundUid != uid && !alreadyFraudBlocked) {
-                        runCatching {
-                            lockRef.update(
-                                mapOf(
-                                    "fraudBlocked" to true,
-                                    "secondUid" to uid,
-                                    "blockedAt" to FieldValue.serverTimestamp(),
-                                ),
-                            ).await()
-                        }
-                    }
-                    if (!userSnap.exists()) {
-                        runCatching {
-                            userRef.set(
-                                mapOf(
-                                    "userId" to uid,
-                                    "deviceHash" to deviceHash,
-                                    "userCoins" to 0L,
-                                    "videosWatchedCount" to 0L,
-                                    "adsWatchedCount" to 0L,
-                                    "blocked" to false,
-                                    "createdAt" to FieldValue.serverTimestamp(),
-                                    "updatedAt" to FieldValue.serverTimestamp(),
-                                ),
-                            ).await()
-                        }
-                    }
-                    runCatching {
-                        userRef.update(
+            if (deviceHash.isNotBlank()) {
+                runCatching {
+                    val lockRef = db.collection("deviceLocks").document(deviceHash)
+                    val lockSnap = lockRef.get().await()
+                    if (!lockSnap.exists()) {
+                        lockRef.set(
                             mapOf(
-                                "blocked" to true,
-                                "blockReason" to dualReason,
-                                "updatedAt" to FieldValue.serverTimestamp(),
+                                "deviceHash" to deviceHash,
+                                "ownerUid" to uid,
+                                "createdAt" to FieldValue.serverTimestamp(),
                             ),
                         ).await()
                     }
-                    return DeviceBindResult.DualAccountBlocked(deviceHash, dualReason)
                 }
-            } else {
-                lockRef.set(
-                    mapOf(
-                        "deviceHash" to deviceHash,
-                        "ownerUid" to uid,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                    ),
-                ).await()
             }
 
             val profile = if (!userSnap.exists()) {

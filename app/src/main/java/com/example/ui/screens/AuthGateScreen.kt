@@ -58,6 +58,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import com.google.firebase.auth.PhoneAuthProvider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -87,7 +88,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.data.checkPendingGoogleAuthResult
+import com.example.data.isFirebaseAppConfigured
+import com.example.data.launchGoogleOAuthWebSignIn
 import com.example.data.onGoogleSignInClicked
 import com.example.data.sendPhoneOtp
 import com.example.data.verifyPhoneOtpCode
@@ -113,6 +120,7 @@ fun AuthGateScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val firebaseReady = remember(context) { isFirebaseAppConfigured(context) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
@@ -121,6 +129,49 @@ fun AuthGateScreen(
     var verificationId by rememberSaveable { mutableStateOf<String?>(null) }
     var resendToken by remember { mutableStateOf<PhoneAuthProvider.ForceResendingToken?>(null) }
     var resendCooldownSec by rememberSaveable { mutableIntStateOf(0) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isOtpLoading by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        checkPendingGoogleAuthResult(
+            context = context,
+            onAuthSuccess = {
+                isLoading = false
+                isOtpLoading = false
+                onAuthSuccess()
+            },
+            onAuthError = { msg ->
+                isLoading = false
+                isOtpLoading = false
+                errorMessage = msg
+            },
+            scope = scope,
+        )
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                checkPendingGoogleAuthResult(
+                    context = context,
+                    onAuthSuccess = {
+                        isLoading = false
+                        isOtpLoading = false
+                        onAuthSuccess()
+                    },
+                    onAuthError = { msg ->
+                        isLoading = false
+                        isOtpLoading = false
+                        errorMessage = msg
+                    },
+                    scope = scope,
+                )
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(verificationId, resendCooldownSec) {
         if (verificationId != null && resendCooldownSec > 0) {
@@ -225,12 +276,33 @@ fun AuthGateScreen(
                 )
             }
 
+            if (!firebaseReady) {
+                Surface(
+                    color = Color(0xFF451A03),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, GoldBright),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("firebase_missing_warning"),
+                ) {
+                    Text(
+                        text = "Firebase config (app/google-services.json) missing hai — OTP & Google Login ke liye sahi google-services.json ke sath APK build karein.",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = GoldHighlight,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
+            }
+
             if (infoMessage != null) {
                 Surface(
                     color = Color(0xFF0D2818),
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, Color(0xFF25D366)),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("auth_info_banner"),
                 ) {
                     Text(
                         text = infoMessage ?: "",
@@ -247,7 +319,9 @@ fun AuthGateScreen(
                     color = Color(0xFF3F1212),
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, Color(0xFFF87171)),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("auth_error_banner"),
                 ) {
                     Text(
                         text = errorMessage ?: "",
@@ -327,25 +401,30 @@ fun AuthGateScreen(
                         Button(
                             onClick = {
                                 isLoading = true
+                                isOtpLoading = true
                                 errorMessage = null
-                                infoMessage = null
+                                infoMessage = "OTP bheja ja raha hai…"
                                 sendPhoneOtp(
                                     context = context,
                                     rawPhone = phoneInput,
                                     resendToken = resendToken,
                                     onCodeSent = { verId, token ->
                                         isLoading = false
+                                        isOtpLoading = false
                                         verificationId = verId
                                         resendToken = token
                                         resendCooldownSec = 30
-                                        infoMessage = "+91 $phoneInput par 6-digit OTP bhej diya gaya hai!"
+                                        infoMessage = "+91 $phoneInput par 6-digit OTP bhej diya gaya hai! Messages check karein."
                                     },
                                     onAutoVerified = {
                                         isLoading = false
+                                        isOtpLoading = false
                                         onAuthSuccess()
                                     },
                                     onError = { msg ->
                                         isLoading = false
+                                        isOtpLoading = false
+                                        infoMessage = null
                                         errorMessage = msg
                                     },
                                     scope = scope,
@@ -364,15 +443,29 @@ fun AuthGateScreen(
                                 disabledContentColor = Color(0xFF9CA3AF),
                             ),
                         ) {
-                            Text(
-                                text = when {
-                                    verificationId == null -> stringResource(R.string.auth_otp_send_cta)
-                                    resendCooldownSec > 0 -> "Dobara OTP (${resendCooldownSec}s)"
-                                    else -> "Dobara OTP Bhejo"
-                                },
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                maxLines = 1,
-                            )
+                            if (isOtpLoading && verificationId == null) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = GoldBright,
+                                    strokeWidth = 2.5.dp,
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "OTP Bhej rahe hain…",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                    maxLines = 1,
+                                )
+                            } else {
+                                Text(
+                                    text = when {
+                                        verificationId == null -> stringResource(R.string.auth_otp_send_cta)
+                                        resendCooldownSec > 0 -> "Dobara OTP (${resendCooldownSec}s)"
+                                        else -> "Dobara OTP Bhejo"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                    maxLines = 1,
+                                )
+                            }
                         }
 
                         if (verificationId != null) {
@@ -400,6 +493,22 @@ fun AuthGateScreen(
                                 )
                             }
                         }
+                    }
+
+                    if (errorMessage != null) {
+                        Text(
+                            text = errorMessage ?: "",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color(0xFFFCA5A5),
+                            modifier = Modifier.testTag("otp_inline_error_text"),
+                        )
+                    } else if (infoMessage != null) {
+                        Text(
+                            text = infoMessage ?: "",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color(0xFF86EFAC),
+                            modifier = Modifier.testTag("otp_inline_info_text"),
+                        )
                     }
 
                     if (verificationId != null) {
@@ -479,7 +588,9 @@ fun AuthGateScreen(
             Button(
                 onClick = {
                     isLoading = true
+                    isOtpLoading = false
                     errorMessage = null
+                    infoMessage = null
                     onGoogleSignInClicked(
                         context = context,
                         credentialManager = credentialManager,
@@ -494,6 +605,7 @@ fun AuthGateScreen(
                         scope = scope,
                         onAuthCancelled = {
                             isLoading = false
+                            infoMessage = "Google popup band hua — dobara try karein ya niche 'Browser se Google Login' dabayein."
                         },
                     )
                 },
@@ -511,7 +623,7 @@ fun AuthGateScreen(
                 ),
                 elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp),
             ) {
-                if (isLoading) {
+                if (isLoading && !isOtpLoading) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(22.dp),
                         color = Color.Black,
@@ -536,12 +648,69 @@ fun AuthGateScreen(
                 }
             }
 
+            OutlinedButton(
+                onClick = {
+                    isLoading = true
+                    isOtpLoading = false
+                    errorMessage = null
+                    infoMessage = null
+                    launchGoogleOAuthWebSignIn(
+                        context = context,
+                        onAuthSuccess = {
+                            isLoading = false
+                            onAuthSuccess()
+                        },
+                        onAuthError = { msg ->
+                            isLoading = false
+                            errorMessage = msg
+                        },
+                        scope = scope,
+                        onAuthCancelled = {
+                            isLoading = false
+                            infoMessage = "Browser Google Login cancel hua."
+                        },
+                    )
+                },
+                enabled = !isLoading,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("google_browser_sign_in_button"),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, GoldBright),
+            ) {
+                Text(
+                    text = "Browser se Google Login (Alternate)",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = GoldHighlight,
+                )
+            }
+
             Text(
                 text = stringResource(R.string.auth_google_subtitle),
                 style = MaterialTheme.typography.labelSmall,
                 color = Color(0xFFD1D5DB),
                 textAlign = TextAlign.Center,
             )
+
+            if (errorMessage != null) {
+                Surface(
+                    color = Color(0xFF3F1212),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, Color(0xFFF87171)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("auth_google_error_banner"),
+                ) {
+                    Text(
+                        text = errorMessage ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(4.dp))
 

@@ -11,7 +11,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
-import androidx.credentials.exceptions.NoCredentialException
+import androidx.credentials.exceptions.GetCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -32,6 +32,7 @@ import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -58,8 +59,7 @@ fun formatLoggedInAccountLabel(user: FirebaseUser?): String {
 }
 
 /**
- * Generates a privacy-safe SHA-256 hash of ANDROID_ID used for server-side
- * one-account-per-phone enforcement.
+ * Generates a privacy-safe SHA-256 hash of ANDROID_ID for device tracking.
  */
 @SuppressLint("HardwareIds")
 fun computeDeviceHash(context: Context): String {
@@ -70,6 +70,8 @@ fun computeDeviceHash(context: Context): String {
     val digest = MessageDigest.getInstance("SHA-256").digest("vdpk:$rawId".toByteArray())
     return digest.joinToString("") { "%02x".format(it) }
 }
+
+fun isFirebaseAppConfigured(context: Context): Boolean = ensureFirebaseReady(context)
 
 private fun ensureFirebaseReady(context: Context): Boolean =
     try {
@@ -105,13 +107,78 @@ private suspend fun signInWithGoogleOAuthProvider(activity: Activity) {
     val auth = Firebase.auth
     val pendingResult = auth.pendingAuthResult
     if (pendingResult != null) {
-        pendingResult.await()
-        return
+        runCatching { pendingResult.await() }
+        if (auth.currentUser != null) {
+            return
+        }
     }
     val provider = OAuthProvider.newBuilder("google.com")
+        .setScopes(listOf("email", "profile"))
         .addCustomParameter("prompt", "select_account")
         .build()
     auth.startActivityForSignInWithProvider(activity, provider).await()
+}
+
+fun launchGoogleOAuthWebSignIn(
+    context: Context,
+    onAuthSuccess: () -> Unit,
+    onAuthError: (String) -> Unit,
+    scope: CoroutineScope,
+    onAuthCancelled: () -> Unit = {},
+) {
+    if (!ensureFirebaseReady(context)) {
+        onAuthError("Firebase initialize nahi hua — app/google-services.json ke sath APK build karein.")
+        return
+    }
+    val activity = context.findActivity() ?: run {
+        onAuthError("Activity context nahi mila — app dubara kholein.")
+        return
+    }
+    scope.launch(Dispatchers.Main) {
+        try {
+            signInWithGoogleOAuthProvider(activity)
+            onAuthSuccess()
+        } catch (e: FirebaseAuthException) {
+            if (e.errorCode == "ERROR_WEB_CONTEXT_CANCELED") {
+                Log.w("Auth", "Google OAuth web flow cancelled by user: ${e.message}")
+                onAuthCancelled()
+            } else {
+                Log.e("Auth", "Firebase Google OAuth failed (${e.errorCode})", e)
+                onAuthError(mapGoogleAuthErrorMessage(e))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("Auth", "Google OAuth web sign-in failed", e)
+            onAuthError(mapGoogleAuthErrorMessage(e))
+        }
+    }
+}
+
+fun checkPendingGoogleAuthResult(
+    context: Context,
+    onAuthSuccess: () -> Unit,
+    onAuthError: (String) -> Unit,
+    scope: CoroutineScope,
+) {
+    if (!ensureFirebaseReady(context)) return
+    val pending = runCatching { Firebase.auth.pendingAuthResult }.getOrNull() ?: return
+    scope.launch(Dispatchers.Main) {
+        try {
+            pending.await()
+            if (Firebase.auth.currentUser != null) {
+                onAuthSuccess()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FirebaseAuthException) {
+            if (e.errorCode != "ERROR_WEB_CONTEXT_CANCELED") {
+                onAuthError(mapGoogleAuthErrorMessage(e))
+            }
+        } catch (e: Exception) {
+            onAuthError(mapGoogleAuthErrorMessage(e))
+        }
+    }
 }
 
 fun attemptAutoSignIn(
@@ -163,6 +230,33 @@ fun attemptAutoSignIn(
     }
 }
 
+private fun mapGoogleAuthErrorMessage(e: Exception): String {
+    return when (e) {
+        is FirebaseNetworkException ->
+            "Internet band hai ya slow hai — network check karke dobara Google Login karein."
+        is FirebaseTooManyRequestsException ->
+            "Bahut zyada login attempts ho gaye — thodi der baad try karein."
+        is FirebaseAuthException -> when (e.errorCode) {
+            "ERROR_OPERATION_NOT_ALLOWED" ->
+                "Firebase Console me Google Sign-In enable nahi hai. Authentication -> Sign-in method me Google ON karein."
+            "ERROR_UNAUTHORIZED_DOMAIN", "ERROR_INVALID_APP_CREDENTIAL", "ERROR_APP_NOT_AUTHORIZED" ->
+                "Firebase project me app SHA-1 / Google Auth configuration mismatch hai (${e.errorCode})."
+            else -> e.localizedMessage?.let { "$it (${e.errorCode})" }
+                ?: "Google Sign-In fail hua (${e.errorCode})."
+        }
+        else -> e.localizedMessage ?: "Google Sign-In fail hua, dobara koshish karein."
+    }
+}
+
+private fun isCredentialSheetConfigCancellation(e: GetCredentialCancellationException): Boolean {
+    val msg = e.message.orEmpty()
+    return msg.contains("cannot find", ignoreCase = true) ||
+        msg.contains("developer", ignoreCase = true) ||
+        msg.contains("not configured", ignoreCase = true) ||
+        msg.contains("temporarily blocked", ignoreCase = true) ||
+        msg.contains("no credential", ignoreCase = true)
+}
+
 fun onGoogleSignInClicked(
     context: Context,
     credentialManager: CredentialManager,
@@ -172,44 +266,77 @@ fun onGoogleSignInClicked(
     onAuthCancelled: () -> Unit = {},
 ) {
     if (!ensureFirebaseReady(context)) {
-        onAuthError("Firebase initialize nahi hua — app/google-services.json ke sath build karein.")
+        onAuthError("Firebase initialize nahi hua — app/google-services.json ke sath APK build karein.")
         return
     }
     val activity = context.findActivity() ?: run {
-        onAuthError("Activity context nahi mila — dobara koshish karein.")
+        onAuthError("Activity context nahi mila — app dubara kholein.")
         return
     }
     val clientId = resolveWebClientId(context)
-    scope.launch {
+    scope.launch(Dispatchers.Main) {
         try {
             if (clientId != null) {
                 val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-                val request = GetCredentialRequest.Builder()
+                val primaryRequest = GetCredentialRequest.Builder()
                     .addCredentialOption(signInOption)
                     .build()
-                try {
-                    val cred = credentialManager.getCredential(activity, request).credential
+                val handled = try {
+                    val cred = credentialManager.getCredential(activity, primaryRequest).credential
                     if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                         val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                         Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                        onAuthSuccess()
-                        return@launch
+                        true
                     } else {
-                        onAuthError("Unexpected credential type mila.")
-                        return@launch
+                        false
                     }
-                } catch (e: NoCredentialException) {
-                    Log.w("Auth", "Credential Manager unavailable or no matching credential; falling back to Firebase Google OAuth: ${e.message}")
-                    signInWithGoogleOAuthProvider(activity)
+                } catch (e: GetCredentialCancellationException) {
+                    if (isCredentialSheetConfigCancellation(e)) {
+                        Log.w("Auth", "Primary CredentialManager cancelled due to config/cooldown (${e.message}); falling back to Google OAuth")
+                        false
+                    } else {
+                        throw e
+                    }
+                } catch (e: GetCredentialException) {
+                    Log.w("Auth", "Primary CredentialManager failed (${e::class.java.simpleName}: ${e.message}); trying GoogleIdOption")
+                    try {
+                        val fallbackOption = GetGoogleIdOption.Builder()
+                            .setFilterByAuthorizedAccounts(false)
+                            .setServerClientId(clientId)
+                            .setAutoSelectEnabled(false)
+                            .build()
+                        val fallbackRequest = GetCredentialRequest.Builder()
+                            .addCredentialOption(fallbackOption)
+                            .build()
+                        val cred = credentialManager.getCredential(activity, fallbackRequest).credential
+                        if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                            val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+                            Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                            true
+                        } else {
+                            false
+                        }
+                    } catch (e2: GetCredentialCancellationException) {
+                        if (isCredentialSheetConfigCancellation(e2)) {
+                            Log.w("Auth", "Secondary CredentialManager cancelled due to config/cooldown (${e2.message}); falling back to Firebase Google OAuth")
+                            false
+                        } else {
+                            throw e2
+                        }
+                    } catch (e2: GetCredentialException) {
+                        Log.w("Auth", "Secondary CredentialManager failed (${e2::class.java.simpleName}: ${e2.message}); falling back to Firebase Google OAuth")
+                        false
+                    }
+                }
+                if (handled) {
                     onAuthSuccess()
                     return@launch
                 }
-            } else {
-                signInWithGoogleOAuthProvider(activity)
-                onAuthSuccess()
             }
+            signInWithGoogleOAuthProvider(activity)
+            onAuthSuccess()
         } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}")
             onAuthCancelled()
         } catch (e: FirebaseAuthException) {
             if (e.errorCode == "ERROR_WEB_CONTEXT_CANCELED") {
@@ -217,13 +344,13 @@ fun onGoogleSignInClicked(
                 onAuthCancelled()
             } else {
                 Log.e("Auth", "Firebase Google Sign-In failed (${e.errorCode})", e)
-                onAuthError(e.localizedMessage ?: "Google Sign-In fail hua, dobara koshish karein.")
+                onAuthError(mapGoogleAuthErrorMessage(e))
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Google Sign-In fail hua, dobara koshish karein.")
+            onAuthError(mapGoogleAuthErrorMessage(e))
         }
     }
 }
@@ -247,14 +374,17 @@ fun signOutUser(
     }
 }
 
-private fun mapPhoneAuthErrorMessage(e: Exception, fallback: String): String {
+internal fun mapPhoneAuthErrorMessage(e: Exception, fallback: String): String {
     return when (e) {
         is FirebaseAuthInvalidCredentialsException -> {
             val code = e.errorCode
-            if (code == "ERROR_INVALID_VERIFICATION_CODE" || code == "ERROR_SESSION_EXPIRED") {
-                "Galat ya purana OTP! Sahi 6-digit OTP daalein ya Dobara OTP bhejein."
-            } else {
-                "Galat Mobile Number ya Firebase app verification! Number check karein."
+            when (code) {
+                "ERROR_INVALID_VERIFICATION_CODE", "ERROR_SESSION_EXPIRED" ->
+                    "Galat ya purana OTP! Sahi 6-digit OTP daalein ya Dobara OTP bhejein."
+                "ERROR_INVALID_PHONE_NUMBER" ->
+                    "Mobile Number galat format me hai — sahi 10-digit number daalein."
+                else ->
+                    "Phone verification verify nahi ho paya ($code) — Firebase Console me SHA-1 / Play Integrity check karein."
             }
         }
         is FirebaseTooManyRequestsException ->
@@ -263,15 +393,39 @@ private fun mapPhoneAuthErrorMessage(e: Exception, fallback: String): String {
             "Internet band hai ya slow hai — network check karke dobara try karein."
         is FirebaseAuthException -> {
             when (e.errorCode) {
-                "ERROR_OPERATION_NOT_ALLOWED" ->
-                    "Firebase Console me Phone Sign-In abhi chalu nahi hai — Phone Auth enable karein ya Google Login karein."
+                "ERROR_OPERATION_NOT_ALLOWED" -> {
+                    val msg = e.localizedMessage.orEmpty()
+                    if (msg.contains("region", ignoreCase = true) || msg.contains("SMS unable", ignoreCase = true)) {
+                        "Firebase Console -> Authentication -> Settings -> SMS region policy me India (+91) allow karein (abhi SMS region disabled hai)."
+                    } else {
+                        "Firebase Console me Phone Sign-In abhi chalu nahi hai — Authentication -> Sign-in method me Phone ON karein."
+                    }
+                }
+                "ERROR_BILLING_NOT_ENABLED" ->
+                    "Firebase project par Phone SMS billing/Blaze enable nahi hai — Firebase Console check karein ya Test Phone Number add karein."
+                "ERROR_QUOTA_EXCEEDED" ->
+                    "Firebase SMS OTP quota poora ho gaya hai — thodi der baad try karein."
+                "ERROR_CAPTCHA_CHECK_FAILED" ->
+                    "Captcha verification fail hua — dobara OTP Bhejo dabayein."
+                "ERROR_WEB_CONTEXT_CANCELED" ->
+                    "OTP verification cancel hua — dobara OTP Bhejo dabayein."
                 "ERROR_APP_NOT_AUTHORIZED", "ERROR_INVALID_APP_CREDENTIAL", "ERROR_MISSING_CLIENT_IDENTIFIER" ->
-                    "Firebase me SHA-1 / Play Integrity check fail hua — google-services.json check karein."
-                else -> e.localizedMessage ?: fallback
+                    "Firebase me app SHA-1 / Play Integrity verify nahi hua (${e.errorCode}) — Firebase Console me SHA-1 jodein."
+                else -> e.localizedMessage?.let { "$it (${e.errorCode})" } ?: fallback
             }
         }
         else -> e.localizedMessage ?: fallback
     }
+}
+
+internal fun formatE164Phone(rawPhone: String): String? {
+    val trimmed = rawPhone.trim()
+    val allDigits = trimmed.filter(Char::isDigit)
+    if (trimmed.startsWith("+") && allDigits.length in 10..15) {
+        return "+$allDigits"
+    }
+    val last10 = allDigits.takeLast(10)
+    return if (last10.length == 10) "+91$last10" else null
 }
 
 fun sendPhoneOtp(
@@ -287,8 +441,7 @@ fun sendPhoneOtp(
         onError("Firebase initialize nahi hua — app/google-services.json ke sath build karein.")
         return
     }
-    val digits = rawPhone.filter(Char::isDigit).takeLast(10)
-    if (digits.length != 10) {
+    val e164Phone = formatE164Phone(rawPhone) ?: run {
         onError("Sahi 10-digit Mobile Number daalein.")
         return
     }
@@ -296,10 +449,11 @@ fun sendPhoneOtp(
         onError("Activity context nahi mila — dobara koshish karein.")
         return
     }
-    val e164Phone = "+91$digits"
+    runCatching { Firebase.auth.useAppLanguage() }
+
     val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
         override fun onVerificationCompleted(credential: PhoneAuthCredential) {
-            scope.launch {
+            scope.launch(Dispatchers.Main) {
                 try {
                     Firebase.auth.signInWithCredential(credential).await()
                     onAutoVerified()
@@ -314,14 +468,18 @@ fun sendPhoneOtp(
 
         override fun onVerificationFailed(e: FirebaseException) {
             Log.e("Auth", "Phone OTP send failed", e)
-            onError(mapPhoneAuthErrorMessage(e, "OTP bhejne me dikkat aayi — mobile number check karein."))
+            scope.launch(Dispatchers.Main) {
+                onError(mapPhoneAuthErrorMessage(e, "OTP bhejne me dikkat aayi — mobile number aur Firebase Console check karein."))
+            }
         }
 
         override fun onCodeSent(
             verificationId: String,
             token: PhoneAuthProvider.ForceResendingToken,
         ) {
-            onCodeSent(verificationId, token)
+            scope.launch(Dispatchers.Main) {
+                onCodeSent(verificationId, token)
+            }
         }
     }
 
@@ -359,7 +517,7 @@ fun verifyPhoneOtpCode(
         onError("Pehle OTP Bhejo dabayein.")
         return
     }
-    scope.launch {
+    scope.launch(Dispatchers.Main) {
         try {
             val credential = PhoneAuthProvider.getCredential(verificationId, cleanCode)
             Firebase.auth.signInWithCredential(credential).await()

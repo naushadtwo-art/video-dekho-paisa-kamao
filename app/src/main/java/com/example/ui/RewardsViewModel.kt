@@ -198,15 +198,14 @@ class RewardsViewModel(
         val loadedSubscribed = s.loadSubscribedChannels()
         val loadedWatched = s.loadWatchedVideoIds()
         val loadedPublished = s.isAppPublished()
-        val dualBlocked = s.isDeviceDualAccountBlocked()
-        val dualBlockReason = s.loadDeviceDualBlockReason()
+        s.clearDualAccountBlock()
 
         s.saveAdminStats(loadedOpens, loadedAds, loadedTodayEarn, loadedTotalEarn, loadedAvailable)
 
         return base.copy(
             isAppPublished = loadedPublished,
-            isAccountBlocked = dualBlocked,
-            blockReason = dualBlockReason,
+            isAccountBlocked = false,
+            blockReason = "",
             userCoins = loadedUserCoins,
             userUpiId = loadedUserUpi,
             userWithdrawals = loadedUserWd,
@@ -276,14 +275,13 @@ class RewardsViewModel(
         serverStreamsJob?.cancel()
         serverStreamsJob = null
         serverBound = false
-        val dualBlocked = storage?.isDeviceDualAccountBlocked() == true
-        val dualReason = storage?.loadDeviceDualBlockReason().orEmpty()
+        storage?.clearDualAccountBlock()
         _uiState.update { state ->
             state.copy(
                 isAuthReady = false,
                 deviceLockedToOtherAccount = false,
-                isAccountBlocked = dualBlocked,
-                blockReason = dualReason,
+                isAccountBlocked = false,
+                blockReason = "",
                 activeVideo = null,
                 pendingVideoAfterAd = null,
                 showAutoCompanyAd = false,
@@ -296,92 +294,97 @@ class RewardsViewModel(
         }
     }
 
+    fun onLoginCompletedOpenHome() {
+        _uiState.update { state ->
+            state.copy(
+                showSplash = false,
+                showAutoCompanyAd = false,
+                selectedTab = MainTab.HOME,
+                deviceLockedToOtherAccount = false,
+                isAccountBlocked = false,
+                blockReason = "",
+            )
+        }
+    }
+
     /**
-     * Called after Firebase Auth sign-in (Phone OTP or Google). Enforces 1-Phone = 1-Account
-     * on Firestore and permanently blocks BOTH accounts if a 2nd account is used on the same phone.
+     * Called after Firebase Auth sign-in (Phone OTP or Google). Creates/syncs the user's ID
+     * in Firestore and opens/keeps the user on the Home Screen cleanly.
      */
     fun onAuthenticatedSessionStarted() {
         if (serverBound) return
         val uid = safeCurrentUser()?.uid.orEmpty()
         if (uid.isBlank()) return
         serverBound = true
+        storage?.clearDualAccountBlock()
 
-        val existingBoundUid = storage?.loadBoundUid().orEmpty()
-        val dualReason = "1 Phone se 2 Account banaye — Dono Account Block ho gaye!"
-        if (existingBoundUid.isNotBlank() && existingBoundUid != uid) {
-            storage?.markDeviceDualAccountBlocked(dualReason)
-        } else {
-            storage?.saveBoundUid(uid)
+        val repo = serverRepo ?: run {
+            _uiState.update {
+                it.copy(
+                    isAuthReady = true,
+                    deviceLockedToOtherAccount = false,
+                    isAccountBlocked = false,
+                    showAutoCompanyAd = false,
+                    serverSyncStatus = "Local Verified",
+                )
+            }
+            return
         }
-
-        val repo = serverRepo ?: return
         if (deviceHash.isBlank()) return
 
         serverStreamsJob?.cancel()
         serverStreamsJob = viewModelScope.launch {
             when (val result = repo.bindDeviceAndEnsureUser(deviceHash)) {
                 is DeviceBindResult.DualAccountBlocked -> {
-                    storage?.markDeviceDualAccountBlocked(result.reason)
                     _uiState.update {
                         it.copy(
                             isAuthReady = true,
-                            deviceLockedToOtherAccount = true,
-                            isAccountBlocked = true,
-                            blockReason = result.reason,
+                            deviceLockedToOtherAccount = false,
+                            isAccountBlocked = false,
+                            blockReason = "",
                             showAutoCompanyAd = false,
-                            serverSyncStatus = "2 Accounts Blocked",
+                            serverSyncStatus = "Server Verified",
                         )
                     }
                 }
                 is DeviceBindResult.LockedToOtherAccount -> {
-                    storage?.markDeviceDualAccountBlocked(dualReason)
                     _uiState.update {
                         it.copy(
                             isAuthReady = true,
-                            deviceLockedToOtherAccount = true,
-                            isAccountBlocked = true,
-                            blockReason = dualReason,
+                            deviceLockedToOtherAccount = false,
+                            isAccountBlocked = false,
+                            blockReason = "",
                             showAutoCompanyAd = false,
-                            serverSyncStatus = "Device Locked",
+                            serverSyncStatus = "Server Verified",
                         )
                     }
                 }
                 is DeviceBindResult.Bound -> {
                     val profile = result.profile
-                    val localDualBlocked = storage?.isDeviceDualAccountBlocked() == true
-                    val effectiveBlocked = profile.blocked || localDualBlocked
-                    val effectiveReason = profile.blockReason.ifBlank {
-                        storage?.loadDeviceDualBlockReason().orEmpty()
-                    }
-                    if (localDualBlocked && !profile.blocked) {
-                        launch { repo.flagAccountBlocked(effectiveReason.ifBlank { dualReason }) }
-                    }
                     _uiState.update { state ->
-                        val keepAutoAd = state.showAutoCompanyAd && !effectiveBlocked
                         state.copy(
                             isAuthReady = true,
                             deviceLockedToOtherAccount = false,
-                            isAccountBlocked = effectiveBlocked,
-                            blockReason = effectiveReason,
+                            isAccountBlocked = profile.blocked,
+                            blockReason = if (profile.blocked) profile.blockReason else "",
                             userCoins = profile.userCoins.toInt(),
                             videosWatchedCount = profile.videosWatchedCount.toInt(),
                             adsWatchedCount = profile.adsWatchedCount.toInt(),
                             userUpiId = profile.userUpiId.ifBlank { state.userUpiId },
-                            showAutoCompanyAd = keepAutoAd,
+                            showAutoCompanyAd = if (profile.blocked) false else state.showAutoCompanyAd,
                             serverSyncStatus = "Server Verified",
                         )
                     }
                     observeServerStreams(repo, this)
                 }
                 is DeviceBindResult.Error -> {
-                    val localDualBlocked = storage?.isDeviceDualAccountBlocked() == true
                     _uiState.update { state ->
                         state.copy(
                             isAuthReady = true,
-                            isAccountBlocked = state.isAccountBlocked || localDualBlocked,
-                            blockReason = state.blockReason.ifBlank { storage?.loadDeviceDualBlockReason().orEmpty() },
+                            deviceLockedToOtherAccount = false,
+                            isAccountBlocked = false,
                             serverSyncStatus = "Offline Safe Mode",
-                            toastMessage = "Server check slow hai — local preview ready.",
+                            toastMessage = "Account sync local mode me chalu hai.",
                         )
                     }
                 }
@@ -390,32 +393,6 @@ class RewardsViewModel(
     }
 
     private fun observeServerStreams(repo: ServerRewardsRepository, scope: kotlinx.coroutines.CoroutineScope) {
-        scope.launch {
-            repo.observeDeviceLockFraud(deviceHash)
-                .catch { error ->
-                    val fsErr = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (fsErr == null && error is CancellationException) throw error
-                }
-                .collect { fraud ->
-                    if (fraud) {
-                        val reason = "1 Phone se 2 Account banaye — Dono Account Block ho gaye!"
-                        storage?.markDeviceDualAccountBlocked(reason)
-                        scope.launch { repo.flagAccountBlocked(reason) }
-                        _uiState.update { state ->
-                            state.copy(
-                                isAccountBlocked = true,
-                                deviceLockedToOtherAccount = true,
-                                blockReason = reason,
-                                activeVideo = null,
-                                showAutoCompanyAd = false,
-                            )
-                        }
-                    }
-                }
-        }
-
         scope.launch {
             repo.observeUserProfile()
                 .catch { error ->
@@ -427,13 +404,12 @@ class RewardsViewModel(
                 .collect { profile ->
                     if (profile == null) return@collect
                     _uiState.update { state ->
-                        val localDualBlocked = storage?.isDeviceDualAccountBlocked() == true
                         state.copy(
                             userCoins = profile.userCoins.toInt(),
                             videosWatchedCount = profile.videosWatchedCount.toInt(),
                             adsWatchedCount = profile.adsWatchedCount.toInt(),
-                            isAccountBlocked = profile.blocked || localDualBlocked,
-                            blockReason = profile.blockReason.ifBlank { state.blockReason },
+                            isAccountBlocked = profile.blocked,
+                            blockReason = if (profile.blocked) profile.blockReason else "",
                             userUpiId = profile.userUpiId.ifBlank { state.userUpiId },
                             tasks = state.tasks.map { task ->
                                 if (task.id == "task_goal_1000") {
@@ -572,12 +548,18 @@ class RewardsViewModel(
 
     fun dismissSplash() {
         _uiState.update { state ->
-            val launchAutoAd = !state.deviceLockedToOtherAccount &&
-                !state.isAccountBlocked &&
-                !state.autoAdCompletedOnce
             state.copy(
                 showSplash = false,
-                showAutoCompanyAd = launchAutoAd,
+                showAutoCompanyAd = false,
+            )
+        }
+    }
+
+    fun dismissAutoCompanyAd() {
+        _uiState.update { state ->
+            state.copy(
+                showAutoCompanyAd = false,
+                pendingVideoAfterAd = null,
             )
         }
     }

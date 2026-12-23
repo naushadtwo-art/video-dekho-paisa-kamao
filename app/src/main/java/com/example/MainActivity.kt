@@ -47,11 +47,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -236,16 +238,20 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
         attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
-            onAuthSuccess = { currentUser = safeCurrentUser(context) },
+            onAuthSuccess = {
+                currentUser = safeCurrentUser(context)
+                viewModel.onLoginCompletedOpenHome()
+            },
             onUnauthenticated = {},
             scope = scope,
         )
     }
 
-    // Sync server anti-fraud checks ONLY once signed in; reset sub-pages on sign out
+    // Sync server user ID profile ONLY once signed in; reset sub-pages on sign out
     LaunchedEffect(currentUser?.uid) {
         if (currentUser != null) {
             showLoginPromptForWithdrawal = false
+            viewModel.onLoginCompletedOpenHome()
             viewModel.onAuthenticatedSessionStarted()
         } else {
             showCompanyAdPage = false
@@ -269,6 +275,10 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
         }
     }
 
+    val activity = remember(context) { context as? ComponentActivity }
+    var lastBackPressMs by remember { mutableLongStateOf(0L) }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     Crossfade(
         targetState = uiState.showSplash,
         animationSpec = tween(durationMillis = 380),
@@ -288,7 +298,7 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                 )
             }
 
-            // Fraud & Account Block security stop screens
+            // Account Block security stop screen (Admin blocked accounts only)
             currentUser != null && uiState.isAccountBlocked -> {
                 AccountBlockedScreen(
                     reason = uiState.blockReason,
@@ -306,7 +316,7 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                 )
             }
 
-            // Mandatory Mobile OTP / Google Sign-In Gate (1 Phone = 1 Account)
+            // Mobile OTP / Google Sign-In Gate
             currentUser == null || showLoginPromptForWithdrawal -> {
                 AuthGateScreen(
                     previewVideos = uiState.videos,
@@ -314,6 +324,7 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                     onAuthSuccess = {
                         currentUser = safeCurrentUser(context)
                         showLoginPromptForWithdrawal = false
+                        viewModel.onLoginCompletedOpenHome()
                     },
                     onDismiss = {},
                     onWatchPreviewVideo = {
@@ -322,8 +333,11 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                 )
             }
 
-            // Real Company Ad / Google AdMob Ad -> straight to Home/Videos
+            // Optional / Pre-Video Company Ad -> cleanly returns to HomeScreen on Back/Skip
             uiState.showAutoCompanyAd -> {
+                BackHandler {
+                    viewModel.dismissAutoCompanyAd()
+                }
                 AutoCompanyAdScreen(
                     activeAd = uiState.activeCompanyAd,
                     interstitialAdId = uiState.admobInterstitialId,
@@ -337,9 +351,30 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
 
             else -> androidx.compose.runtime.key(currentUser?.uid) {
                 BackHandler(
+                    enabled = showCompanyAdPage || showBrandPartnerPage || showSubmitVideoPage || showPromotionPage,
+                ) {
+                    showCompanyAdPage = false
+                    showBrandPartnerPage = false
+                    showSubmitVideoPage = false
+                    showPromotionPage = false
+                }
+
+                BackHandler(
                     enabled = !showCompanyAdPage && !showBrandPartnerPage && !showSubmitVideoPage && !showPromotionPage && uiState.selectedTab != MainTab.HOME,
                 ) {
                     viewModel.selectTab(MainTab.HOME)
+                }
+
+                BackHandler(
+                    enabled = !showCompanyAdPage && !showBrandPartnerPage && !showSubmitVideoPage && !showPromotionPage && uiState.selectedTab == MainTab.HOME,
+                ) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastBackPressMs <= 2000L) {
+                        activity?.finish()
+                    } else {
+                        lastBackPressMs = now
+                        viewModel.showInfoToast("App band karne ke liye dobara Back dabayein")
+                    }
                 }
 
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -349,7 +384,6 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                         modifier = Modifier.fillMaxSize(),
                         containerColor = MaterialTheme.colorScheme.background,
                         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                         bottomBar = {
                             if (!useNavRail && !showCompanyAdPage && !showBrandPartnerPage && !showSubmitVideoPage && !showPromotionPage) {
                                 Column(
@@ -711,6 +745,15 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                 }
             }
         }
+    }
+
+    SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(bottom = 12.dp),
+    )
     }
 
     if (uiState.showInstallDialog) {
