@@ -59,7 +59,7 @@ import com.example.ui.theme.GoldHighlight
  */
 object AdMobConfig {
     const val DEFAULT_BANNER_AD_ID = "ca-app-pub-4921129563955917/2372802760"
-    const val DEFAULT_INTERSTITIAL_AD_ID = "CA-APP-PUB-XXXX"
+    const val DEFAULT_INTERSTITIAL_AD_ID = "ca-app-pub-4921129563955917/4839799954"
     const val OWNER_UPI_ID = "8791502271@axl"
 }
 
