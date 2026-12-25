@@ -228,7 +228,7 @@ fun PromoVideoCard(
                                     textAlign = TextAlign.Center,
                                 )
                                 Text(
-                                    text = "70% Malik • 30% Viewer Coin",
+                                    text = "Video Dekho • +30 Coins Pao",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = GoldHighlight,
                                     textAlign = TextAlign.Center,
@@ -389,7 +389,7 @@ fun PromoVideoCard(
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
-                        text = "  ${stringResource(R.string.promo_page_title)} (500 Coin Bonus)",
+                        text = "  ${stringResource(R.string.promo_page_title)} (+50 Coin Ref)",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
                         color = Color.White,
                         maxLines = 1,

@@ -86,10 +86,16 @@ import com.example.model.AdOwnerType
 import com.example.model.RewardsUiState
 import com.example.model.VideoCategory
 import com.example.model.VideoItem
+import com.example.model.YouTubeSearchUiState
+import com.example.model.YouTubeVideoResult
 import com.example.ui.components.AdMobBannerAdBar
 import com.example.ui.components.InlineFeedAdCard
+import com.example.ui.components.OwnerContactCtaButton
 import com.example.ui.components.PromoVideoCard
-import com.example.ui.components.RevenueSplitBanner
+import com.example.ui.components.YouTubeHomeSearchBar
+import com.example.ui.components.YouTubeSearchLoadingCard
+import com.example.ui.components.YouTubeSearchMessageCard
+import com.example.ui.components.YouTubeSearchResultCard
 import com.example.ui.components.YouTubeVideoCard
 import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.GoldBright
@@ -101,8 +107,8 @@ fun HomeScreen(
     uiState: RewardsUiState,
     onSearchQueryChange: (String) -> Unit,
     onSelectCategory: (VideoCategory) -> Unit,
-    onClaimDailyBonus: () -> Unit,
     onWatchCompanyAd: () -> Unit,
+    onWatchRewardedAd: () -> Unit = onWatchCompanyAd,
     onReferFriendWhatsApp: () -> Unit,
     onShareAllApps: () -> Unit,
     onOpenInstallGuide: () -> Unit,
@@ -111,7 +117,6 @@ fun HomeScreen(
     onOpenBrandPartnerPage: () -> Unit = onOpenCompanyAdPage,
     onOpenAdFormWithType: (AdOwnerType) -> Unit = { onOpenCompanyAdPage() },
     onOpenSubmitVideoPage: () -> Unit = {},
-    onPublishApp: () -> Unit = {},
     onSharePublishedApp: () -> Unit = onShareAllApps,
     onWatchVideo: (VideoItem) -> Unit,
     onToggleLikeVideo: (VideoItem) -> Unit,
@@ -124,6 +129,10 @@ fun HomeScreen(
     onOpenComments: (VideoItem) -> Unit,
     onSeeAllVideos: () -> Unit,
     onOpenWallet: () -> Unit,
+    onYouTubeSearchQueryChange: (String) -> Unit = {},
+    onYouTubeSearchSubmit: () -> Unit = {},
+    onYouTubeSearchClear: () -> Unit = {},
+    onOpenYouTubeVideo: (YouTubeVideoResult) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -227,12 +236,157 @@ fun HomeScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // 000. BIG TOP 70% MALIK / 30% CUSTOMER REVENUE SPLIT BANNER (Visible immediately!)
-            item {
-                RevenueSplitBanner(
-                    compact = false,
-                    modifier = Modifier.testTag("home_top_revenue_split_banner"),
+
+            // 00. TOP YOUTUBE VIDEO SEARCH BAR (official YouTube Data API v3 + in-app player)
+            item(key = "home_top_youtube_search_bar") {
+                YouTubeHomeSearchBar(
+                    query = uiState.youtubeSearchQuery,
+                    isLoading = uiState.youtubeSearchState is YouTubeSearchUiState.Loading,
+                    onQueryChange = onYouTubeSearchQueryChange,
+                    onSearchSubmit = onYouTubeSearchSubmit,
+                    onClear = onYouTubeSearchClear,
                 )
+            }
+
+            when (val ytState = uiState.youtubeSearchState) {
+                is YouTubeSearchUiState.Idle -> Unit
+                is YouTubeSearchUiState.Loading -> {
+                    item(key = "home_yt_search_loading") {
+                        YouTubeSearchLoadingCard()
+                    }
+                }
+                is YouTubeSearchUiState.Empty -> {
+                    item(key = "home_yt_search_empty") {
+                        YouTubeSearchMessageCard(
+                            message = stringResource(R.string.yt_search_empty),
+                            isError = false,
+                        )
+                    }
+                }
+                is YouTubeSearchUiState.Error -> {
+                    item(key = "home_yt_search_error") {
+                        YouTubeSearchMessageCard(
+                            message = ytState.message,
+                            isError = true,
+                            canRetry = ytState.canRetry && ytState.query.isNotBlank(),
+                            onRetry = onYouTubeSearchSubmit,
+                        )
+                    }
+                }
+                is YouTubeSearchUiState.Success -> {
+                    item(key = "home_yt_search_results_header") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "YouTube Results (${ytState.videos.size})",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = GoldHighlight,
+                            )
+                            TextButton(onClick = onYouTubeSearchClear) {
+                                Text(
+                                    text = "Clear",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                    }
+                    items(ytState.videos, key = { "home_yt_${it.videoId}" }) { ytVideo ->
+                        YouTubeSearchResultCard(
+                            video = ytVideo,
+                            onClick = { onOpenYouTubeVideo(ytVideo) },
+                        )
+                    }
+                }
+            }
+
+            // 00a. BIG UNLIMITED REWARDED AD BUTTON CARD ("Unlimited Ad Dekho, Har Ad Par 20 Coin Lo", 30s cooldown)
+            item {
+                val buttonText = when {
+                    uiState.isInRewardedCooldown -> "Agla Ad ${uiState.rewardedCooldownRemainingSec}s baad khulega"
+                    uiState.isRewardedAdInProgress -> "Ad Load Ho Raha Hai..."
+                    else -> RewardsUiState.REWARDED_AD_BUTTON_LABEL
+                }
+                val isRewardedEnabled = !uiState.isInRewardedCooldown &&
+                    !uiState.isRewardedAdInProgress
+
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_big_rewarded_ad_card"),
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF141414)),
+                    border = BorderStroke(
+                        width = 2.dp,
+                        color = if (isRewardedEnabled) Color(0xFF25D366) else Color(0xFF52525B),
+                    ),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(Color(0xFF0D2818), Color(0xFF1B1600)),
+                                ),
+                            )
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Surface(
+                            color = if (isRewardedEnabled) GoldBright else Color(0xFF27272A),
+                            shape = RoundedCornerShape(50),
+                        ) {
+                            Text(
+                                text = "Unlimited Ads • +${RewardsUiState.REWARDED_AD_COINS} Coin / Ad",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = if (isRewardedEnabled) Color.Black else Color.White,
+                                modifier = Modifier
+                                    .padding(horizontal = 12.dp, vertical = 5.dp)
+                                    .testTag("home_rewarded_unlimited_badge"),
+                            )
+                        }
+                        Text(
+                            text = "Poora Ad dekhne par +${RewardsUiState.REWARDED_AD_COINS} Coin • Beech me band karne par 0 Coin",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color(0xFFE5E7EB),
+                            textAlign = TextAlign.Center,
+                        )
+                        Button(
+                            onClick = onWatchRewardedAd,
+                            enabled = isRewardedEnabled,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 64.dp)
+                                .testTag("home_big_rewarded_ad_button"),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF25D366),
+                                contentColor = Color.Black,
+                                disabledContainerColor = Color(0xFF27272A),
+                                disabledContentColor = Color(0xFFD4D4D8),
+                            ),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(26.dp),
+                            )
+                            androidx.compose.foundation.layout.Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = buttonText,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
             }
 
             // 00. BIG TOP "APP INSTALL KARO" BUTTON -> 1-tap Home Screen icon ('Video Dekho Paisa Kamao')
@@ -516,7 +670,7 @@ fun HomeScreen(
                 )
             }
 
-            // 1. REAL APP HAI, AI NAHI HAI + DIRECT MALIK WHATSAPP (8791502271)
+            // 1. REAL APP HAI, AI NAHI HAI + Single "Video/Ad lagwane ke liye sampark karein" CTA (no visible number)
             item {
                 Card(
                     modifier = Modifier
@@ -573,61 +727,10 @@ fun HomeScreen(
                             }
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Button(
-                                onClick = {
-                                    ShareAndInstallHelper.openWhatsAppChat(
-                                        context = context,
-                                        phone10Digits = ShareAndInstallHelper.OWNER_CONTACT_NUMBER,
-                                        message = "Namaste Malik, maine Video Dekho Paisa Kamao app se contact kiya hai.",
-                                    )
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(52.dp)
-                                    .testTag("home_owner_whatsapp_button"),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFF25D366),
-                                    contentColor = Color.Black,
-                                ),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Chat,
-                                    contentDescription = null,
-                                    tint = Color.Black,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Text(
-                                    text = "  ${stringResource(R.string.real_owner_whatsapp_cta)}",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-
-                            Button(
-                                onClick = { ShareAndInstallHelper.dialOwnerNumber(context) },
-                                modifier = Modifier
-                                    .height(52.dp)
-                                    .testTag("home_owner_call_button"),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color.White,
-                                    contentColor = Color.Black,
-                                ),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Call,
-                                    contentDescription = "Call Malik",
-                                    tint = Color.Black,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
+                        OwnerContactCtaButton(
+                            prefillMessage = "Namaste, mujhe Video Dekho Paisa Kamao app me Video/Ad lagwana hai.",
+                            buttonTestTag = "home_owner_whatsapp_button",
+                        )
                     }
                 }
             }
@@ -684,106 +787,7 @@ fun HomeScreen(
                 }
             }
 
-            // 2b. YouTube-style 70% Malik / 30% Customer Paisa Batwara summary (already highlighted at top too)
-
-            // 3. Verified Real Phone Status Card (No false VPN/Fake Phone blocks)
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_real_phone_status_card"),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0D2818)),
-                    border = BorderStroke(1.5.dp, Color(0xFF25D366)),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Verified,
-                            contentDescription = null,
-                            tint = Color(0xFF86EFAC),
-                            modifier = Modifier.size(26.dp),
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.fraud_vpn_banner_title),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = Color.White,
-                            )
-                            Text(
-                                text = stringResource(R.string.real_phone_status_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFDCFCE7),
-                            )
-                        }
-                        Surface(color = Color(0xFF25D366), shape = RoundedCornerShape(50)) {
-                            Text(
-                                text = stringResource(R.string.fraud_no_coin_badge),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = Color.Black,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 4. 1-Hour Speed-Limit Cooldown Card
-            if (uiState.isInVideoCooldown) {
-                item {
-                    val mins = uiState.cooldownRemainingSec / 60
-                    val secs = uiState.cooldownRemainingSec % 60
-                    val formattedTime = "%02d:%02d".format(mins, secs)
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("home_cooldown_card"),
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF2B2100)),
-                        border = BorderStroke(2.dp, GoldBright),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(GoldBright),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.HourglassTop,
-                                    contentDescription = null,
-                                    tint = Color.Black,
-                                    modifier = Modifier.size(26.dp),
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    text = stringResource(R.string.cooldown_title),
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = Color.White,
-                                )
-                                Text(
-                                    text = stringResource(R.string.cooldown_remaining, formattedTime),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = GoldHighlight,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            // Video watching has no speed/daily limit.
 
             // 5. APNI VIDEO BHEJO (Real WhatsApp video submission!)
             item {
@@ -910,6 +914,36 @@ fun HomeScreen(
                                 Text(
                                     text = "Asli Ad Dekho (+${activeAd.rewardCoinsPerView} Coins)",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                )
+                            }
+                        } else {
+                            val bottomRewardedLabel = when {
+                                uiState.isInRewardedCooldown -> "Agla Ad ${uiState.rewardedCooldownRemainingSec}s baad khulega"
+                                uiState.isRewardedAdInProgress -> "Ad Load Ho Raha Hai..."
+                                else -> RewardsUiState.REWARDED_AD_BUTTON_LABEL
+                            }
+                            Button(
+                                onClick = onWatchRewardedAd,
+                                enabled = !uiState.isInRewardedCooldown &&
+                                    !uiState.isRewardedAdInProgress,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 50.dp)
+                                    .testTag("home_watch_rewarded_ad_button"),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = GoldBright,
+                                    contentColor = Color.Black,
+                                    disabledContainerColor = Color(0xFF27272A),
+                                    disabledContentColor = Color(0xFFD4D4D8),
+                                ),
+                            ) {
+                                Text(
+                                    text = bottomRewardedLabel,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
                                 )
                             }
                         }
@@ -1163,7 +1197,6 @@ fun HomeScreen(
                             onSubscribeClick = { onToggleSubscribeChannel(video.artistOrHero) },
                             onCommentClick = { onOpenComments(video) },
                             bannerAdUnitId = uiState.admobBannerId,
-                            onBannerAdClick = onWatchCompanyAd,
                         )
                     }
                         // Har 3 Video ke baad 1 Ad Video aaye!
@@ -1171,8 +1204,8 @@ fun HomeScreen(
                             item(key = "home_inline_ad_$index") {
                                 InlineFeedAdCard(
                                     activeAd = uiState.activeCompanyAd,
-                                    interstitialAdId = uiState.admobInterstitialId,
                                     onWatchAd = onWatchCompanyAd,
+                                    onWatchRewardedAd = onWatchRewardedAd,
                                     onContactForAd = onOpenCompanyAdPage,
                                 )
                             }
@@ -1182,52 +1215,7 @@ fun HomeScreen(
                 item(key = "home_bottom_admob_banner") {
                     AdMobBannerAdBar(
                         bannerAdUnitId = uiState.admobBannerId,
-                        onBannerClick = onWatchCompanyAd,
                     )
-                }
-
-                if (filteredVideos.any { it.isSample }) {
-                    item(key = "home_sample_video_notice") {
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("home_sample_video_notice_card"),
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF1F1600)),
-                            border = BorderStroke(1.5.dp, GoldBright),
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.sample_videos_footer_note),
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = GoldHighlight,
-                                    textAlign = TextAlign.Center,
-                                )
-                                Button(
-                                    onClick = onOpenSubmitVideoPage,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF25D366),
-                                        contentColor = Color.Black,
-                                    ),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.send_own_video_cta),
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
 
@@ -1423,7 +1411,7 @@ fun VideoRewardCard(
                         )
                     }
                     Text(
-                        text = "Is Video ki kamai ka 30% tumko milega (+${video.rewardCoins} Coin)",
+                        text = "Is Video ko dekhne par +${video.rewardCoins} Coin milenge",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = Color(0xFF86EFAC),
                         maxLines = 2,

@@ -6,6 +6,7 @@ import com.example.R
 import com.example.model.AdminPayoutSettings
 import com.example.model.AdminWithdrawalRecord
 import com.example.model.AdSubmissionItem
+import com.example.model.DUPLICATE_PAN_ERROR
 import com.example.model.ManagedUserRecord
 import com.example.model.RealCompanyAd
 import com.example.model.RewardTransaction
@@ -17,9 +18,15 @@ import com.example.model.VideoComment
 import com.example.model.VideoItem
 import com.example.model.VideoSubmissionItem
 import com.example.model.WithdrawalStatus
+import com.example.model.doHolderNamesMatch
 import com.example.model.isAllowedVideoContent
 import com.example.model.isPlausibleRealUtr
+import com.example.model.isValidHolderName
+import com.example.model.isValidPanNumber
+import com.example.model.maskPanNumber
 import com.example.model.maskUpiId
+import com.example.model.normalizeHolderName
+import com.example.model.normalizePanNumber
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
@@ -32,6 +39,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.ServerTimestamp
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -111,7 +119,7 @@ data class ServerAdminWithdrawalDoc(
     val ownerUid: String = "",
     val amountRupees: Long = 0L,
     val destination: String = "",
-    val status: String = "PENDING_24H",
+    val status: String = "PENDING_MANUAL",
     @ServerTimestamp val createdAt: Timestamp? = null,
 )
 
@@ -123,6 +131,9 @@ data class ServerWithdrawalRequestDoc(
     val coinsSpent: Long = 0L,
     val amountRupees: Long = 0L,
     val upiId: String = "",
+    val maskedPan: String = "",
+    val panHolderName: String = "",
+    val bankAccountHolderName: String = "",
     val status: String = WithdrawalStatus.PENDING_OWNER_APPROVAL,
     @ServerTimestamp val createdAt: Timestamp? = null,
 )
@@ -225,9 +236,11 @@ class ServerRewardsRepository(
 
     private val auth get() = Firebase.auth
 
-    private fun requireUserId(): String =
-        auth.currentUser?.uid
-            ?: throw IllegalStateException("Mobile OTP ya Google Login zaroori hai.")
+    private fun requireUserId(): String {
+        val user = auth.currentUser
+            ?: throw IllegalStateException("Google se login karna zaroori hai.")
+        return user.uid
+    }
 
     fun isVerifiedOwnerAdmin(): Boolean {
         val user = auth.currentUser ?: return false
@@ -235,21 +248,16 @@ class ServerRewardsRepository(
     }
 
     /**
-     * Ensures user profile ID exists in Firestore for both Phone OTP and Google Sign-In accounts
-     * and records deviceLocks/{deviceHash} on first bind without locking out account switching.
+     * Ensures user profile ID exists in Firestore for signed-in Google users.
      */
     suspend fun bindDeviceAndEnsureUser(deviceHash: String): DeviceBindResult {
         val uid = try {
             requireUserId()
         } catch (e: Exception) {
-            return DeviceBindResult.Error(e.message ?: "Auth error")
+            return DeviceBindResult.Error(e.message ?: "Google login zaroori hai.")
         }
-        val lockPath = "deviceLocks/$deviceHash"
         val userPath = "users/$uid"
         return try {
-            val userRef = db.collection("users").document(uid)
-            val userSnap = userRef.get().await()
-
             if (deviceHash.isNotBlank()) {
                 runCatching {
                     val lockRef = db.collection("deviceLocks").document(deviceHash)
@@ -266,6 +274,8 @@ class ServerRewardsRepository(
                 }
             }
 
+            val userRef = db.collection("users").document(uid)
+            val userSnap = userRef.get().await()
             val profile = if (!userSnap.exists()) {
                 val initPayload = mapOf(
                     "userId" to uid,
@@ -287,7 +297,7 @@ class ServerRewardsRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, "$lockPath | $userPath")
+            handleFirestoreError(e, OperationType.WRITE, userPath)
             DeviceBindResult.Error(e.localizedMessage ?: "Server check fail hua")
         }
     }
@@ -418,7 +428,7 @@ class ServerRewardsRepository(
 
             val userRef = db.collection("users").document(uid)
             val txRef = db.collection("users").document(uid).collection("transactions").document()
-            val rupees = coins / 10 // 1000 Coin = ₹100 (10 Coins = ₹1)
+            val rupees = coins / com.example.model.RewardsUiState.COINS_PER_RUPEE // 100 Coin = ₹1
 
             val batch = db.batch()
             batch.set(
@@ -444,51 +454,15 @@ class ServerRewardsRepository(
                 mapOf(
                     "userId" to uid,
                     "title" to title.take(120),
-                    "subtitle" to (if (isAd) "$coins Coins (₹$rupees) • Ad ki kamai ka 30% hissa" else "$coins Coins (₹$rupees) • Video ki kamai ka 30% hissa"),
+                    "subtitle" to when {
+                        isAd && title.contains("Rewarded", ignoreCase = true) ->
+                            "Reward ad se $coins coin mile"
+                        isAd -> "$coins Coins • Company Ad bonus"
+                        else -> "$coins Coins • Video bonus"
+                    },
                     "amountCoins" to coins.toLong(),
                     "amountRupees" to rupees.toLong(),
                     "txType" to if (isAd) "AD" else "VIDEO",
-                    "createdAt" to FieldValue.serverTimestamp(),
-                ),
-            )
-            batch.commit().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun claimDailyBonus(
-        todayDate: String,
-        currentCoins: Int,
-        bonusCoins: Int = 100,
-    ): Result<Unit> {
-        val path = "users/${auth.currentUser?.uid ?: "unauth"}"
-        return try {
-            val uid = requireUserId()
-            val userRef = db.collection("users").document(uid)
-            val txRef = userRef.collection("transactions").document()
-            val batch = db.batch()
-            batch.update(
-                userRef,
-                mapOf(
-                    "userCoins" to (currentCoins + bonusCoins).toLong(),
-                    "dailyBonusDate" to todayDate,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                ),
-            )
-            batch.set(
-                txRef,
-                mapOf(
-                    "userId" to uid,
-                    "title" to "Daily Check-in Bonus",
-                    "subtitle" to "$bonusCoins Coins • Aaj ka bonus",
-                    "amountCoins" to bonusCoins.toLong(),
-                    "amountRupees" to (bonusCoins / 10).toLong(),
-                    "txType" to "DAILY_BONUS",
                     "createdAt" to FieldValue.serverTimestamp(),
                 ),
             )
@@ -526,68 +500,129 @@ class ServerRewardsRepository(
     }
 
     /**
-     * User UPI withdrawal at strict 1000 Coin = ₹100 server rate.
+     * User UPI withdrawal at strict 100 Coin = ₹1 (1000 Coin = ₹10) rate with mandatory unique PAN (1 PAN = 1 ID)
+     * and strict PAN holder name == Bank/UPI holder name verification. NO Aadhaar is ever requested.
      */
     suspend fun submitUserUpiWithdrawal(
         upiId: String,
-        currentCoins: Int,
-        coinsToSpend: Int = 1000,
-        amountRupees: Int = 100,
+        panNumber: String,
+        panHolderName: String,
+        bankOrUpiHolderName: String,
+        coinsToSpend: Int = com.example.model.RewardsUiState.USER_MIN_WITHDRAW_COINS,
+        amountRupees: Int = com.example.model.RewardsUiState.USER_MIN_WITHDRAW_RUPEES,
     ): Result<UserWithdrawalRecord> {
         val path = "users/${auth.currentUser?.uid ?: "unauth"}/withdrawals"
         return try {
             val uid = requireUserId()
             val cleanUpi = upiId.trim()
-            require(cleanUpi.length >= 4 && cleanUpi.contains("@")) { "Sahi UPI ID daalein" }
-            require(currentCoins >= coinsToSpend) { "Kam se kam 1000 Coin (₹100) chahiye" }
+            val isUpiHandle = cleanUpi.length >= 4 && cleanUpi.contains("@")
+            val digitsOnly = cleanUpi.filter(Char::isDigit)
+            val isUpiPhone = digitsOnly.length == 10 && cleanUpi.all { it.isDigit() || it == ' ' || it == '+' || it == '-' }
+            require(isUpiHandle || isUpiPhone) { "Sahi UPI ID (name@upi) ya 10-digit UPI number daalein" }
 
-            val userRef = db.collection("users").document(uid)
-            val wdRef = userRef.collection("withdrawals").document()
-            val queueRef = db.collection("withdrawalRequests").document(wdRef.id)
-            val txRef = userRef.collection("transactions").document()
-            val batch = db.batch()
-            batch.update(
-                userRef,
-                mapOf(
-                    "userCoins" to (currentCoins - coinsToSpend).toLong(),
-                    "userUpiId" to cleanUpi,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                ),
-            )
-            val requestPayload = mapOf(
-                "userId" to uid,
-                "coinsSpent" to coinsToSpend.toLong(),
-                "amountRupees" to amountRupees.toLong(),
-                "upiId" to cleanUpi,
-                "status" to WithdrawalStatus.PENDING_OWNER_APPROVAL,
-                "createdAt" to FieldValue.serverTimestamp(),
-            )
-            batch.set(wdRef, requestPayload)
-            batch.set(queueRef, requestPayload)
-            batch.set(
-                txRef,
-                mapOf(
+            val cleanPan = normalizePanNumber(panNumber)
+            require(isValidPanNumber(cleanPan)) { "Sahi 10-digit PAN Card number daalein (jaise ABCDE1234F)" }
+
+            val cleanPanName = normalizeHolderName(panHolderName)
+            val cleanBankName = normalizeHolderName(bankOrUpiHolderName)
+            require(isValidHolderName(cleanPanName)) { "PAN card par likha poora naam daalein" }
+            require(isValidHolderName(cleanBankName)) { "Bank account / UPI par likha poora naam daalein" }
+            require(doHolderNamesMatch(cleanPanName, cleanBankName)) {
+                "PAN par likha naam aur Bank/UPI par likha naam match hona zaroori hai!"
+            }
+
+            val panHash = computeSha256Hash("vdpk_pan:", cleanPan)
+            val maskedPan = maskPanNumber(cleanPan)
+
+            val record = db.runTransaction { tx ->
+                val userRef = db.collection("users").document(uid)
+                val panRef = db.collection("panRegistry").document(panHash)
+                val wdRef = userRef.collection("withdrawals").document()
+                val queueRef = db.collection("withdrawalRequests").document(wdRef.id)
+                val txRef = userRef.collection("transactions").document()
+
+                val userSnap = tx.get(userRef)
+                val panSnap = tx.get(panRef)
+
+                if (!userSnap.exists()) {
+                    throw IllegalStateException("User account server par nahi mila — dobara login karein.")
+                }
+                if (userSnap.getBoolean("blocked") == true) {
+                    throw IllegalStateException("Aapka account block hai — withdrawal allowed nahi hai.")
+                }
+                val serverCoins = (userSnap.getLong("userCoins") ?: 0L).toInt()
+                if (serverCoins < coinsToSpend) {
+                    throw IllegalStateException("Kam se kam $coinsToSpend Coin (₹$amountRupees) chahiye")
+                }
+
+                if (panSnap.exists()) {
+                    val existingOwner = panSnap.getString("ownerUid").orEmpty()
+                    if (existingOwner != uid) {
+                        throw IllegalStateException(DUPLICATE_PAN_ERROR)
+                    }
+                } else {
+                    tx.set(
+                        panRef,
+                        mapOf(
+                            "panHash" to panHash,
+                            "ownerUid" to uid,
+                            "maskedPan" to maskedPan,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                        ),
+                    )
+                }
+
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "userCoins" to (serverCoins - coinsToSpend).toLong(),
+                        "userUpiId" to cleanUpi,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+
+                val requestPayload = mapOf(
                     "userId" to uid,
-                    "title" to "UPI Withdrawal Request",
-                    "subtitle" to "${maskUpiId(cleanUpi)} • Malik ki manzoori baaki",
-                    "amountCoins" to coinsToSpend.toLong(),
+                    "coinsSpent" to coinsToSpend.toLong(),
                     "amountRupees" to amountRupees.toLong(),
-                    "txType" to "WITHDRAWAL",
+                    "upiId" to cleanUpi,
+                    "panHash" to panHash,
+                    "maskedPan" to maskedPan,
+                    "panHolderName" to cleanPanName,
+                    "bankAccountHolderName" to cleanBankName,
+                    "status" to WithdrawalStatus.PENDING_OWNER_APPROVAL,
                     "createdAt" to FieldValue.serverTimestamp(),
-                ),
-            )
-            batch.commit().await()
-            Result.success(
+                )
+                tx.set(wdRef, requestPayload)
+                tx.set(queueRef, requestPayload)
+                tx.set(
+                    txRef,
+                    mapOf(
+                        "userId" to uid,
+                        "title" to "UPI Withdrawal Request",
+                        "subtitle" to "${maskUpiId(cleanUpi)} • PAN $maskedPan • Owner approval baaki",
+                        "amountCoins" to coinsToSpend.toLong(),
+                        "amountRupees" to amountRupees.toLong(),
+                        "txType" to "WITHDRAWAL",
+                        "createdAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+
                 UserWithdrawalRecord(
                     id = wdRef.id,
                     userId = uid,
                     coinsSpent = coinsToSpend,
                     amountRupees = amountRupees,
                     upiId = cleanUpi,
+                    maskedPan = maskedPan,
+                    panHolderName = cleanPanName,
+                    bankAccountHolderName = cleanBankName,
                     dateTimeText = formattedNow(),
                     status = WithdrawalStatus.PENDING_OWNER_APPROVAL,
-                ),
-            )
+                )
+            }.await()
+
+            Result.success(record)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -614,6 +649,9 @@ class ServerRewardsRepository(
                             coinsSpent = doc.coinsSpent.toInt(),
                             amountRupees = doc.amountRupees.toInt(),
                             upiId = doc.upiId,
+                            maskedPan = doc.maskedPan,
+                            panHolderName = doc.panHolderName,
+                            bankAccountHolderName = doc.bankAccountHolderName,
                             dateTimeText = doc.createdAt?.toDate()?.let {
                                 SimpleDateFormat("dd MMM, hh:mm a", Locale.ENGLISH).format(it)
                             } ?: formattedNow(),
@@ -656,6 +694,9 @@ class ServerRewardsRepository(
                             coinsSpent = doc.coinsSpent.toInt(),
                             amountRupees = doc.amountRupees.toInt(),
                             upiId = doc.upiId,
+                            maskedPan = doc.maskedPan,
+                            panHolderName = doc.panHolderName,
+                            bankAccountHolderName = doc.bankAccountHolderName,
                             dateTimeText = doc.createdAt?.toDate()?.let {
                                 SimpleDateFormat("dd MMM, hh:mm a", Locale.ENGLISH).format(it)
                             } ?: formattedNow(),
@@ -778,7 +819,7 @@ class ServerRewardsRepository(
                     "ownerUid" to uid,
                     "amountRupees" to amountRupees.toLong(),
                     "destination" to destination.take(150),
-                    "status" to "PENDING_24H",
+                    "status" to "PENDING_MANUAL",
                     "createdAt" to FieldValue.serverTimestamp(),
                 ),
             ).await()
@@ -788,7 +829,7 @@ class ServerRewardsRepository(
                     amountRupees = amountRupees,
                     dateTimeText = formattedNow(),
                     destination = destination,
-                    status = "24 Ghante me transfer",
+                    status = "Pending Owner Payout",
                 ),
             )
         } catch (e: CancellationException) {
@@ -1675,6 +1716,44 @@ class ServerRewardsRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeAppEnabled(): Flow<Boolean> =
+        db.collection("app_settings")
+            .document("config")
+            .snapshots()
+            .map { snap ->
+                if (!snap.exists()) true
+                else snap.getBoolean("app_enabled") ?: true
+            }
+            .catch { error ->
+                val fsErr = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (fsErr == null && error is CancellationException) throw error
+                // Do not emit false on transient network/permission read errors; preserve last known state.
+            }
+
+    suspend fun setAppEnabled(enabled: Boolean): Result<Unit> {
+        val path = "app_settings/config"
+        return try {
+            db.collection("app_settings")
+                .document("config")
+                .set(
+                    mapOf(
+                        "app_enabled" to enabled,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                    SetOptions.merge(),
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }

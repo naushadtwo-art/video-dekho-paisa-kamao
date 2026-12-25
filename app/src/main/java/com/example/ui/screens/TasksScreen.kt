@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -58,76 +57,48 @@ fun TasksScreen(
     onNavigateToTab: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val claimedCount = uiState.tasks.count { it.isClaimed }
-
     Box(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black),
         contentAlignment = Alignment.TopCenter,
     ) {
         LazyColumn(
             modifier = Modifier
-                .widthIn(max = 680.dp)
+                .widthIn(max = 640.dp)
                 .fillMaxSize()
-                .testTag("tasks_screen"),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .testTag("tasks_screen_list"),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = stringResource(R.string.tasks_header),
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                        text = stringResource(R.string.tasks_subtitle),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            // Streak Highlight Card
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(22.dp),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF141414)),
+                    border = BorderStroke(1.5.dp, GoldBright),
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFF1A1A1A))
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(Color(0xFF2B2100), Color(0xFF141414)),
+                                ),
+                            )
                             .padding(18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(54.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(GoldBright),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.LocalFireDepartment,
-                                contentDescription = null,
-                                tint = Color.Black,
-                                modifier = Modifier.size(30.dp),
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${uiState.streakDays} Din Lagatar Streak!",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = Color.White,
-                            )
-                            Text(
-                                text = "$claimedCount / ${uiState.tasks.size} tasks poore ho gaye",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFFD1D5DB),
-                            )
-                        }
+                        Text(
+                            text = stringResource(R.string.tasks_header),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = GoldHighlight,
+                        )
+                        Text(
+                            text = stringResource(R.string.tasks_subtitle),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFFE5E7EB),
+                        )
                     }
                 }
             }
@@ -211,16 +182,18 @@ private fun TaskCard(
                     )
                 }
 
-                Surface(
-                    color = GoldBright,
-                    shape = RoundedCornerShape(50),
-                ) {
-                    Text(
-                        text = "+₹${task.rewardRupees}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                        color = InkDark,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
+                if (task.rewardCoins > 0) {
+                    Surface(
+                        color = GoldBright,
+                        shape = RoundedCornerShape(50),
+                    ) {
+                        Text(
+                            text = "+${task.rewardCoins} Coin",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = InkDark,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
                 }
             }
 
@@ -247,15 +220,16 @@ private fun TaskCard(
                     )
                 }
 
+                val canClaimReward = task.isComplete && task.rewardCoins > 0
                 Button(
-                    onClick = { if (task.isComplete) onClaim() else onStart() },
+                    onClick = { if (canClaimReward) onClaim() else onStart() },
                     enabled = !task.isClaimed,
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("task_action_${task.id}"),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (task.isComplete) GoldBright else Color.White,
+                        containerColor = if (canClaimReward) GoldBright else Color.White,
                         contentColor = Color.Black,
                         disabledContainerColor = Color(0xFF262626),
                         disabledContentColor = Color(0xFF9CA3AF),
@@ -264,7 +238,8 @@ private fun TaskCard(
                     Text(
                         text = when {
                             task.isClaimed -> stringResource(R.string.tasks_completed)
-                            task.isComplete -> stringResource(R.string.tasks_claim)
+                            canClaimReward -> stringResource(R.string.tasks_claim)
+                            task.rewardCoins <= 0 -> "Wallet Kholo"
                             else -> stringResource(R.string.tasks_go)
                         },
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),

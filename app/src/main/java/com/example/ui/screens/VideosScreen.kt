@@ -70,6 +70,7 @@ fun VideosScreen(
     onShareVideoToPlatform: (VideoItem, SocialPlatform) -> Unit = { v, _ -> onShareVideo(v) },
     onOpenComments: (VideoItem) -> Unit,
     onWatchCompanyAd: () -> Unit,
+    onWatchRewardedAd: () -> Unit = onWatchCompanyAd,
     onOpenCompanyAdPage: () -> Unit,
     onOpenSubmitVideoPage: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -275,7 +276,6 @@ fun VideosScreen(
                                 onSubscribeClick = { onToggleSubscribeChannel(video.artistOrHero) },
                                 onCommentClick = { onOpenComments(video) },
                                 bannerAdUnitId = uiState.admobBannerId,
-                                onBannerAdClick = onWatchCompanyAd,
                             )
                         }
                         // Har 3 Video ke baad 1 Ad Video aaye!
@@ -283,32 +283,9 @@ fun VideosScreen(
                             item(key = "vid_inline_ad_$index") {
                                 InlineFeedAdCard(
                                     activeAd = uiState.activeCompanyAd,
-                                    interstitialAdId = uiState.admobInterstitialId,
                                     onWatchAd = onWatchCompanyAd,
+                                    onWatchRewardedAd = onWatchRewardedAd,
                                     onContactForAd = onOpenCompanyAdPage,
-                                )
-                            }
-                        }
-                    }
-
-                    if (filteredVideos.any { it.isSample }) {
-                        item(key = "vid_sample_notice") {
-                            Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("videos_sample_notice_card"),
-                                shape = RoundedCornerShape(18.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFF1F1600)),
-                                border = BorderStroke(1.5.dp, GoldBright),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.sample_videos_footer_note),
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = GoldHighlight,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(14.dp),
                                 )
                             }
                         }

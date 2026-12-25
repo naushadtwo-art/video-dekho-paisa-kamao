@@ -922,7 +922,7 @@ fun AdminPaymentApprovalPage(
                                         )
                                         PaymentDetailRow(
                                             "Ad ki Photo / Video",
-                                            item.mediaSummary.ifBlank { "WhatsApp (8791502271) par check karein" },
+                                            item.mediaSummary.ifBlank { "WhatsApp par check karein" },
                                         )
                                     }
                                 }

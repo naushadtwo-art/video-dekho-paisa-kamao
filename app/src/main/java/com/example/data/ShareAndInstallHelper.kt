@@ -37,7 +37,7 @@ object ShareAndInstallHelper {
 
     fun buildPublishedShareMessage(referralCode: String): String {
         val link = buildReferralLink(referralCode)
-        return "REAL APP HAI, 100% REAL LOG DEKHTE HAIN!\nVideo Dekho Paisa Kamao App ab Online Live hai!\nWhatsApp, Facebook, Instagram, YouTube — har jagah bhejein!\nGaane, Natak, Comedy dekhein aur apna Brand Ad pure India me dikhayein:\n$link\nBrand Contact (WhatsApp): $OWNER_CONTACT_NUMBER"
+        return "REAL APP HAI, 100% REAL LOG DEKHTE HAIN!\nVideo Dekho Paisa Kamao App ab Online Live hai!\nWhatsApp, Facebook, Instagram, YouTube — har jagah bhejein!\nGaane, Natak, Comedy dekhein aur apna Brand Ad pure India me dikhayein:\n$link"
     }
 
     fun sharePublishedAppAll(context: Context, referralCode: String): Boolean {
@@ -293,7 +293,7 @@ object ShareAndInstallHelper {
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 context.startActivity(
-                    Intent.createChooser(fallback, "Video bhejein (8791502271)")
+                    Intent.createChooser(fallback, "Video bhejein")
                         .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) },
                 )
                 true
@@ -403,7 +403,7 @@ object ShareAndInstallHelper {
                     clipData = ClipData.newRawUri("ad_media", mediaUri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                val chooser = Intent.createChooser(fallback, "Ad Form aur Video/Photo bhejein (8791502271)").apply {
+                val chooser = Intent.createChooser(fallback, "Ad Form aur Video/Photo bhejein").apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(chooser)

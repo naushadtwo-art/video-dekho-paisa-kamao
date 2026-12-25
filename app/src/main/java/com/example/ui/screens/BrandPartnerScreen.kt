@@ -67,7 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.ShareAndInstallHelper
-import com.example.ui.components.MalikContactBar
+import com.example.ui.components.OwnerContactCtaButton
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldHighlight
 
@@ -93,6 +93,7 @@ private enum class BrandPackage(
 fun BrandPartnerScreen(
     onBack: () -> Unit,
     onShowMessage: (String) -> Unit,
+    totalAppVideoViews: Long = 0L,
     onSubmitAdToServer: (companyName: String, contactNumber: String, planLabel: String, tagline: String, utrNumber: String) -> Unit = { _, _, _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
@@ -223,7 +224,11 @@ fun BrandPartnerScreen(
                             ) {
                                 BrandPitchPointRow(
                                     icon = Icons.Rounded.Groups,
-                                    text = stringResource(R.string.brand_point_1),
+                                    text = if (totalAppVideoViews > 0L) {
+                                        "Ab tak $totalAppVideoViews+ asli Video Views record ho chuke hain"
+                                    } else {
+                                        stringResource(R.string.brand_point_1)
+                                    },
                                 )
                                 BrandPitchPointRow(
                                     icon = Icons.Rounded.Public,
@@ -259,47 +264,13 @@ fun BrandPartnerScreen(
                     }
                 }
 
-                // 1-Click Direct Brand Contact Buttons (WhatsApp + Email)
+                // 1-Click Direct Brand Contact Buttons (Contact CTA + Email)
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = {
-                                val msg = "Namaste, main ek Bade Brand ki taraf se baat kar raha hu. Package: ${selectedPkg.title} (₹${selectedPkg.ratePerDay}/Din) - $parsedDays Din (Total ₹$totalEstimate)."
-                                val ok = ShareAndInstallHelper.openWhatsAppChat(
-                                    context = context,
-                                    phone10Digits = ShareAndInstallHelper.OWNER_CONTACT_NUMBER,
-                                    message = msg,
-                                )
-                                if (!ok) {
-                                    onShowMessage("WhatsApp open nahi hua. Number: ${ShareAndInstallHelper.OWNER_CONTACT_NUMBER}")
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp)
-                                .testTag("brand_btn_whatsapp"),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF25D366),
-                                contentColor = Color.Black,
-                            ),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Chat,
-                                contentDescription = null,
-                                tint = Color.Black,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Text(
-                                text = "  ${stringResource(R.string.brand_btn_whatsapp)}",
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 12.5.sp,
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        OwnerContactCtaButton(
+                            prefillMessage = "Namaste, main ek Bade Brand ki taraf se baat kar raha hu. Package: ${selectedPkg.title} (₹${selectedPkg.ratePerDay}/Din) - $parsedDays Din (Total ₹$totalEstimate).",
+                            buttonTestTag = "brand_btn_whatsapp",
+                        )
 
                         OutlinedButton(
                             onClick = {
@@ -470,7 +441,7 @@ fun BrandPartnerScreen(
                                             tint = Color(0xFF4ADE80),
                                         )
                                         Text(
-                                            text = "Brand request Malik ke WhatsApp (8791502271) aur MALIK KA CONTROL panel me bhej di gayi!",
+                                            text = "Brand request Malik ke WhatsApp aur Approval panel me bhej di gayi!",
                                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                                             color = Color.White,
                                         )
@@ -506,7 +477,7 @@ fun BrandPartnerScreen(
                                                 totalRupees = totalEstimate,
                                             )
                                             sentSuccess = true
-                                            onShowMessage("Brand request turant WhatsApp (8791502271) par khul gayi!")
+                                            onShowMessage("Brand request turant WhatsApp par khul gayi!")
                                         }
                                     }
                                 },
@@ -538,8 +509,6 @@ fun BrandPartnerScreen(
                 }
             }
         }
-
-        MalikContactBar()
     }
 }
 

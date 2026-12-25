@@ -2,10 +2,11 @@ package com.example.ui.components
 
 import android.content.Intent
 import android.net.Uri
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AdsClick
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.QrCode2
@@ -30,7 +30,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,31 +44,37 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.R
-import com.example.data.ShareAndInstallHelper
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.AdMobManager
+import com.example.model.maskUpiId
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldHighlight
+import com.google.android.gms.ads.AdListener
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.AdSize
+import com.google.android.gms.ads.AdView
+import com.google.android.gms.ads.LoadAdError
 
 /**
- * Configurable Google AdMob Ad Unit placeholders.
- * Replace with real AdMob IDs from Google AdMob Console when ready (or via Meri Kamai settings).
+ * Production Google AdMob Ad Unit IDs (exact lowercase format).
  */
 object AdMobConfig {
     const val DEFAULT_BANNER_AD_ID = "ca-app-pub-4921129563955917/2372802760"
-    const val DEFAULT_INTERSTITIAL_AD_ID = "ca-app-pub-4921129563955917/1284604883
+    const val DEFAULT_INTERSTITIAL_AD_ID = "ca-app-pub-4921129563955917/4839799954"
+    const val DEFAULT_REWARDED_AD_ID = "ca-app-pub-4921129563955917/2488134639"
     const val OWNER_UPI_ID = "8791502271@axl"
 }
 
 /**
- * Compact Google AdMob Banner Ad shown cleanly underneath videos.
+ * Real Google Mobile Ads Banner AdView shown cleanly underneath videos.
+ * Never blocks UI if ads fail to load and collapses cleanly when unavailable.
  */
 @Composable
 fun AdMobBannerAdBar(
@@ -72,76 +82,71 @@ fun AdMobBannerAdBar(
     onBannerClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onBannerClick)
-            .testTag("admob_banner_ad_bar"),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF0D141F)),
-        border = BorderStroke(1.dp, Color(0xFF3B82F6)),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Surface(
-                color = GoldBright,
-                shape = RoundedCornerShape(5.dp),
-            ) {
-                Text(
-                    text = "AD",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 10.sp,
-                    ),
-                    color = Color.Black,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
+    val context = LocalContext.current
+    val isInspection = LocalInspectionMode.current
+    val isSdkInitialized by AdMobManager.isSdkInitialized.collectAsStateWithLifecycle()
+    val resolvedAdUnitId = remember(bannerAdUnitId) {
+        bannerAdUnitId.trim().ifBlank { AdMobConfig.DEFAULT_BANNER_AD_ID }
+    }
 
-            Icon(
-                imageVector = Icons.Rounded.AdsClick,
-                contentDescription = null,
-                tint = Color(0xFF60A5FA),
-                modifier = Modifier.size(18.dp),
-            )
+    if (isInspection || !isSdkInitialized) {
+        Box(modifier = modifier.testTag("admob_banner_ad_bar"))
+        return
+    }
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.ad_sponsored_by_google),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = stringResource(R.string.ad_30_percent_notice),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = Color(0xFF86EFAC),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+    var adFailed by remember(resolvedAdUnitId) { mutableStateOf(false) }
+    if (adFailed) {
+        Box(modifier = modifier.testTag("admob_banner_ad_bar"))
+        return
+    }
 
-            Surface(
-                color = Color(0xFF25D366),
-                shape = RoundedCornerShape(8.dp),
-            ) {
-                Text(
-                    text = "+30 Coin",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                    color = Color.Black,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+    val adView = remember(context, resolvedAdUnitId) {
+        runCatching {
+            AdView(context).apply {
+                setAdSize(AdSize.BANNER)
+                adUnitId = resolvedAdUnitId
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
                 )
+                adListener = object : AdListener() {
+                    override fun onAdLoaded() {
+                        adFailed = false
+                    }
+
+                    override fun onAdFailedToLoad(error: LoadAdError) {
+                        adFailed = true
+                    }
+
+                    override fun onAdClicked() {
+                        onBannerClick()
+                    }
+                }
+                loadAd(AdRequest.Builder().build())
             }
+        }.getOrNull()
+    }
+
+    DisposableEffect(adView) {
+        onDispose {
+            runCatching { adView?.destroy() }
         }
+    }
+
+    if (adView != null) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .testTag("admob_banner_ad_bar"),
+            contentAlignment = Alignment.Center,
+        ) {
+            AndroidView(
+                factory = { adView },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    } else {
+        Box(modifier = modifier.testTag("admob_banner_ad_bar"))
     }
 }
 
@@ -232,7 +237,7 @@ fun UpiQrPaymentCard(
                             color = Color(0xFFD1D5DB),
                         )
                         Text(
-                            text = "$upiId • ${ShareAndInstallHelper.OWNER_CONTACT_NUMBER}",
+                            text = upiId,
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                             color = GoldHighlight,
                         )

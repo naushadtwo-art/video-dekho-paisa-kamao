@@ -17,13 +17,16 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // Verified admin email (requires email_verified == true to prevent spoofing)
+    // Verified owner via +918791502271 phone OTP or verified admin email
     function isAdmin() {
-      return isSignedIn() &&
-        'email_verified' in request.auth.token &&
-        request.auth.token.email_verified == true &&
-        'email' in request.auth.token &&
-        request.auth.token.email == 'naushadtwo@gmail.com';
+      return isSignedIn() && (
+        ('email_verified' in request.auth.token &&
+         request.auth.token.email_verified == true &&
+         'email' in request.auth.token &&
+         request.auth.token.email == 'naushadtwo@gmail.com') ||
+        ('phone_number' in request.auth.token &&
+         request.auth.token.phone_number == '+918791502271')
+      );
     }
 
     function incoming() {
@@ -79,10 +82,16 @@ service cloud.firestore {
     function isValidUserWithdrawal(data, userId) {
       return data.userId is string && data.userId == userId &&
         data.coinsSpent is int && data.coinsSpent >= 1000 && data.coinsSpent <= 1000000 &&
-        data.amountRupees is int && data.amountRupees >= 100 && data.amountRupees <= 100000 &&
-        // Enforce 1000 Coin = ₹100 server rate (10 coins per ₹1)
-        data.amountRupees * 10 <= data.coinsSpent &&
+        data.amountRupees is int && data.amountRupees >= 10 && data.amountRupees <= 100000 &&
+        // Enforce 100 Coin = ₹1 server rate (1000 Coin = ₹10)
+        data.amountRupees * 100 <= data.coinsSpent &&
         data.upiId is string && data.upiId.size() >= 4 && data.upiId.size() <= 100 &&
+        data.panHash is string && data.panHash.size() == 64 &&
+        data.maskedPan is string && data.maskedPan.size() == 10 &&
+        data.panHolderName is string && data.panHolderName.size() >= 2 && data.panHolderName.size() <= 100 &&
+        data.bankAccountHolderName is string && data.bankAccountHolderName.size() >= 2 && data.bankAccountHolderName.size() <= 100 &&
+        data.panHolderName.lower() == data.bankAccountHolderName.lower() &&
+        !('aadhaar' in data) && !('aadhar' in data) && !('aadhaarNumber' in data) && !('aadhaarPhoto' in data) &&
         data.status in ['PENDING', 'PENDING_OWNER_APPROVAL', 'APPROVED', 'REJECTED'];
     }
 
@@ -108,7 +117,7 @@ service cloud.firestore {
       return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
         data.amountRupees is int && data.amountRupees >= 1 && data.amountRupees <= 10000000 &&
         data.destination is string && data.destination.size() >= 3 && data.destination.size() <= 150 &&
-        data.status in ['PENDING_24H', 'COMPLETED'];
+        data.status in ['PENDING_MANUAL', 'PENDING_24H', 'COMPLETED'];
     }
 
     // --- COLLECTION RULES ---
@@ -134,6 +143,37 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['fraudBlocked', 'secondUid', 'blockedAt']) &&
         isValidTimestamp(incoming().blockedAt);
       allow delete: if false;
+    }
+
+    // 1b. One ID per mobile number lock (immutable ownerUid)
+    match /phoneLocks/{phoneHash} {
+      allow get: if isSignedIn() && isValidId(phoneHash);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(phoneHash) &&
+        phoneHash.size() == 64 &&
+        incoming().phoneHash is string && incoming().phoneHash == phoneHash &&
+        incoming().ownerUid is string && incoming().ownerUid == request.auth.uid &&
+        incoming().keys().hasAll(['phoneHash', 'ownerUid', 'createdAt']) &&
+        incoming().keys().hasOnly(['phoneHash', 'ownerUid', 'createdAt']) &&
+        isValidTimestamp(incoming().createdAt);
+      allow update, delete: if false;
+    }
+
+    // 1c. Global 1-PAN-1-ID registry (immutable once claimed by an ownerUid)
+    match /panRegistry/{panHash} {
+      allow get: if isSignedIn() && isValidId(panHash) && (resource == null || existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(panHash) &&
+        panHash.size() == 64 &&
+        incoming().panHash is string && incoming().panHash == panHash &&
+        incoming().ownerUid is string && incoming().ownerUid == request.auth.uid &&
+        incoming().maskedPan is string && incoming().maskedPan.size() == 10 &&
+        incoming().keys().hasAll(['panHash', 'ownerUid', 'maskedPan', 'createdAt']) &&
+        incoming().keys().hasOnly(['panHash', 'ownerUid', 'maskedPan', 'createdAt']) &&
+        isValidTimestamp(incoming().createdAt);
+      allow update, delete: if false;
     }
 
     // 2. User profiles & server-checked coin wallets
@@ -212,15 +252,15 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
-      // 5. User UPI withdrawal requests (1000 Coin = ₹50)
+      // 5. User UPI withdrawal requests (1000 Coin = ₹10 + unique PAN + name match + Owner approval)
       match /withdrawals/{withdrawalId} {
         allow get, list: if isOwner(userId) || isAdmin();
         allow create: if isOwner(userId) &&
           isValidId(withdrawalId) &&
           isValidUserWithdrawal(incoming(), userId) &&
           incoming().status == 'PENDING_OWNER_APPROVAL' &&
-          incoming().keys().hasAll(['userId', 'coinsSpent', 'amountRupees', 'upiId', 'status', 'createdAt']) &&
-          incoming().keys().hasOnly(['userId', 'coinsSpent', 'amountRupees', 'upiId', 'status', 'createdAt']) &&
+          incoming().keys().hasAll(['userId', 'coinsSpent', 'amountRupees', 'upiId', 'panHash', 'maskedPan', 'panHolderName', 'bankAccountHolderName', 'status', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'coinsSpent', 'amountRupees', 'upiId', 'panHash', 'maskedPan', 'panHolderName', 'bankAccountHolderName', 'status', 'createdAt']) &&
           isValidTimestamp(incoming().createdAt);
         allow update: if isAdmin() &&
           isValidUserWithdrawal(incoming(), userId) &&
@@ -229,7 +269,7 @@ service cloud.firestore {
       }
     }
 
-    // 5b. Owner approval queue for ALL user withdrawal requests (Malik YES required!)
+    // 5b. Owner approval queue for ALL user withdrawal requests (Owner YES required!)
     match /withdrawalRequests/{requestId} {
       allow get: if isValidId(requestId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
       allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
@@ -237,8 +277,8 @@ service cloud.firestore {
         isValidId(requestId) &&
         isValidUserWithdrawal(incoming(), request.auth.uid) &&
         incoming().status == 'PENDING_OWNER_APPROVAL' &&
-        incoming().keys().hasAll(['userId', 'coinsSpent', 'amountRupees', 'upiId', 'status', 'createdAt']) &&
-        incoming().keys().hasOnly(['userId', 'coinsSpent', 'amountRupees', 'upiId', 'status', 'createdAt']) &&
+        incoming().keys().hasAll(['userId', 'coinsSpent', 'amountRupees', 'upiId', 'panHash', 'maskedPan', 'panHolderName', 'bankAccountHolderName', 'status', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'coinsSpent', 'amountRupees', 'upiId', 'panHash', 'maskedPan', 'panHolderName', 'bankAccountHolderName', 'status', 'createdAt']) &&
         isValidTimestamp(incoming().createdAt);
       allow update: if isAdmin() &&
         isValidId(requestId) &&
@@ -246,6 +286,10 @@ service cloud.firestore {
         incoming().coinsSpent == existing().coinsSpent &&
         incoming().amountRupees == existing().amountRupees &&
         incoming().upiId == existing().upiId &&
+        incoming().panHash == existing().panHash &&
+        incoming().maskedPan == existing().maskedPan &&
+        incoming().panHolderName == existing().panHolderName &&
+        incoming().bankAccountHolderName == existing().bankAccountHolderName &&
         incoming().createdAt == existing().createdAt &&
         incoming().status in ['APPROVED', 'REJECTED'] &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedAt']) &&
@@ -463,6 +507,19 @@ service cloud.firestore {
         incoming().keys().hasOnly(['utrNumber', 'submitterUid', 'companyName', 'createdAt']) &&
         isValidTimestamp(incoming().createdAt);
       allow update, delete: if false;
+    }
+
+    // 15. Global App Kill Switch (public read of app_settings/config; strictly verified admin write)
+    match /app_settings/{docId} {
+      allow get: if docId == 'config';
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        docId == 'config' &&
+        incoming().app_enabled is bool &&
+        incoming().keys().hasAll(['app_enabled', 'updatedAt']) &&
+        incoming().keys().hasOnly(['app_enabled', 'updatedAt']) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow delete: if false;
     }
   }
 }

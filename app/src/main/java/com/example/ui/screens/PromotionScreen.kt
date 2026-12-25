@@ -63,7 +63,6 @@ import com.example.R
 import com.example.data.PromoMediaGenerator
 import com.example.data.ShareAndInstallHelper
 import com.example.data.SocialPlatform
-import com.example.ui.components.MalikContactBar
 import com.example.ui.components.PromoVideoCard
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldHighlight
@@ -75,7 +74,7 @@ import kotlinx.coroutines.launch
  * - Download App Promo Photo (1080x1920 PNG)
  * - Download App Promo Video (30s MP4)
  * - 4 direct social launch buttons (WhatsApp, Facebook, Instagram, YouTube)
- * - Clear 500 Coin Bonus rule for top referrers
+ * - Clear Share (+5 Coin) & Referral (+50 Coin) reward rules
  */
 @Composable
 fun PromotionScreen(
@@ -196,7 +195,7 @@ fun PromotionScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // 1. 500 Coin Bonus Banner
+                // 1. Share & Referral Bonus Banner
                 item {
                     Card(
                         modifier = Modifier
@@ -231,7 +230,7 @@ fun PromotionScreen(
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Text(
-                                        text = "TOP PROMOTER BONUS",
+                                        text = "SHARE & REFERRAL BONUS",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                                         color = Color.Black,
                                     )
@@ -601,8 +600,6 @@ fun PromotionScreen(
                 }
             }
         }
-
-        MalikContactBar()
     }
 }
 

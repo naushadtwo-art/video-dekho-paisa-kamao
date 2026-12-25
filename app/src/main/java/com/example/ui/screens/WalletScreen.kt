@@ -34,6 +34,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -55,8 +56,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -65,8 +68,10 @@ import com.example.model.RewardsUiState
 import com.example.model.TransactionType
 import com.example.model.UserWithdrawalRecord
 import com.example.model.WithdrawalStatus
+import com.example.model.doHolderNamesMatch
+import com.example.model.isValidPanNumber
 import com.example.model.maskUpiId
-import com.example.ui.components.RevenueSplitBanner
+import com.example.model.normalizePanNumber
 import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldDeep
@@ -79,7 +84,12 @@ import com.example.ui.theme.OnGoldContainer
 @Composable
 fun WalletScreen(
     uiState: RewardsUiState,
-    onUserWithdrawUpi: (String) -> Unit,
+    onUserWithdrawUpi: (
+        upiId: String,
+        panNumber: String,
+        panHolderName: String,
+        bankOrUpiHolderName: String,
+    ) -> Unit,
     loggedInAccountLabel: String = "",
     onSignOutClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -89,6 +99,9 @@ fun WalletScreen(
     var userUpiInput by rememberSaveable(uiState.userUpiId) {
         mutableStateOf(uiState.userUpiId)
     }
+    var panInput by rememberSaveable { mutableStateOf("") }
+    var panNameInput by rememberSaveable { mutableStateOf("") }
+    var bankNameInput by rememberSaveable { mutableStateOf("") }
     var showUpiPlain by rememberSaveable { mutableStateOf(false) }
 
     Box(
@@ -172,7 +185,7 @@ fun WalletScreen(
                 }
             }
 
-            // Main User Coin Balance Card (1000 Coin = ₹100)
+            // Main User Coin Balance Card (100 Coin = ₹1, 1000 Coin = ₹10)
             item {
                 Card(
                     modifier = Modifier
@@ -218,7 +231,7 @@ fun WalletScreen(
                                 shape = RoundedCornerShape(50),
                             ) {
                                 Text(
-                                    text = stringResource(R.string.user_ad_coin_rate_badge),
+                                    text = stringResource(R.string.wallet_coin_rate),
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                                     color = Color.Black,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -254,12 +267,12 @@ fun WalletScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "₹100 Nikalne ka Progress",
+                                    text = "₹${RewardsUiState.USER_MIN_WITHDRAW_RUPEES} Nikalne ka Progress",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color.White.copy(alpha = 0.9f),
                                 )
                                 Text(
-                                    text = "${uiState.userCoins} / 1000",
+                                    text = "${uiState.userCoins} / ${RewardsUiState.USER_MIN_WITHDRAW_COINS}",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = GoldHighlight,
                                 )
@@ -278,15 +291,7 @@ fun WalletScreen(
                 }
             }
 
-            // Clear 70% Malik / 30% Customer Revenue Split Banner
-            item {
-                RevenueSplitBanner(
-                    compact = false,
-                    modifier = Modifier.testTag("wallet_owner_split_banner"),
-                )
-            }
-
-            // Customer 30% Earning Breakdown: Ad se, Video se, Total
+            // Customer Earning Breakdown: Ad se, Video se, Total
             item {
                 Customer7030BreakdownCard(uiState = uiState)
             }
@@ -326,6 +331,22 @@ fun WalletScreen(
                             )
                         }
 
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("wallet_withdrawal_conversion_hint"),
+                            color = Color(0xFF2B2000),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, GoldBright),
+                        ) {
+                            Text(
+                                text = "Coin ka Hisaab: ${RewardsUiState.COINS_PER_RUPEE} Coin = ₹1 • Aapke ${uiState.userCoins} Coin = ₹${uiState.balanceRupees}",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                color = GoldHighlight,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+
                         if (uiState.userUpiId.isNotBlank()) {
                             Text(
                                 text = "Saved UPI (Chhupa hua): ${maskUpiId(uiState.userUpiId)}",
@@ -359,6 +380,90 @@ fun WalletScreen(
                             shape = RoundedCornerShape(14.dp),
                         )
 
+                        OutlinedTextField(
+                            value = panInput,
+                            onValueChange = { raw ->
+                                panInput = normalizePanNumber(raw).take(10)
+                            },
+                            label = { Text(stringResource(R.string.wallet_pan_label)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                            supportingText = {
+                                Text(
+                                    text = if (panInput.isEmpty() || isValidPanNumber(panInput)) {
+                                        "10-digit PAN Card (1 PAN = Sirf 1 ID)"
+                                    } else {
+                                        "Format: 5 letters + 4 digits + 1 letter (ABCDE1234F)"
+                                    },
+                                    color = if (panInput.isNotEmpty() && !isValidPanNumber(panInput)) {
+                                        Color(0xFFFCA5A5)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("wallet_pan_input"),
+                            shape = RoundedCornerShape(14.dp),
+                        )
+
+                        OutlinedTextField(
+                            value = panNameInput,
+                            onValueChange = { panNameInput = it },
+                            label = { Text(stringResource(R.string.wallet_pan_name_label)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("wallet_pan_name_input"),
+                            shape = RoundedCornerShape(14.dp),
+                        )
+
+                        OutlinedTextField(
+                            value = bankNameInput,
+                            onValueChange = { bankNameInput = it },
+                            label = { Text(stringResource(R.string.wallet_bank_name_label)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("wallet_bank_name_input"),
+                            shape = RoundedCornerShape(14.dp),
+                        )
+
+                        if (panNameInput.isNotBlank() && bankNameInput.isNotBlank()) {
+                            val namesMatch = doHolderNamesMatch(panNameInput, bankNameInput)
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("wallet_name_match_status"),
+                                color = if (namesMatch) Color(0xFF0D2818) else Color(0xFF450A0A),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (namesMatch) Color(0xFF25D366) else Color(0xFFF87171),
+                                ),
+                            ) {
+                                Text(
+                                    text = if (namesMatch) {
+                                        "PAN aur Bank/UPI par likha naam match ho gaya ✓"
+                                    } else {
+                                        "Naam match nahi ho raha! PAN aur Bank/UPI par ek hi naam hona chahiye."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (namesMatch) Color(0xFF86EFAC) else Color(0xFFFCA5A5),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = stringResource(R.string.wallet_pan_rule_note),
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = GoldHighlight,
+                        )
+
                         Text(
                             text = stringResource(R.string.wallet_user_min_hint),
                             style = MaterialTheme.typography.bodySmall,
@@ -366,11 +471,23 @@ fun WalletScreen(
                         )
 
                         Button(
-                            onClick = { onUserWithdrawUpi(userUpiInput) },
-                            enabled = uiState.canUserWithdraw && userUpiInput.isNotBlank(),
+                            onClick = {
+                                onUserWithdrawUpi(
+                                    userUpiInput,
+                                    panInput,
+                                    panNameInput,
+                                    bankNameInput,
+                                )
+                            },
+                            enabled = !uiState.isSubmittingWithdrawal &&
+                                uiState.canUserWithdraw &&
+                                userUpiInput.isNotBlank() &&
+                                panInput.isNotBlank() &&
+                                panNameInput.isNotBlank() &&
+                                bankNameInput.isNotBlank(),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp)
+                                .height(52.dp)
                                 .testTag("wallet_user_withdraw_button"),
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
@@ -380,14 +497,22 @@ fun WalletScreen(
                                 disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             ),
                         ) {
-                            Text(
-                                text = if (uiState.canUserWithdraw) {
-                                    "${stringResource(R.string.wallet_user_withdraw_cta)} (₹100)"
-                                } else {
-                                    "${1000 - uiState.userCoins} Coins aur chahiye"
-                                },
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                            )
+                            if (uiState.isSubmittingWithdrawal) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = InkDark,
+                                    strokeWidth = 2.5.dp,
+                                )
+                            } else {
+                                Text(
+                                    text = if (uiState.canUserWithdraw) {
+                                        "${stringResource(R.string.wallet_user_withdraw_cta)} (₹${RewardsUiState.USER_MIN_WITHDRAW_RUPEES})"
+                                    } else {
+                                        "${RewardsUiState.USER_MIN_WITHDRAW_COINS - uiState.userCoins} Coins aur chahiye"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                )
+                            }
                         }
                     }
                 }
@@ -591,7 +716,7 @@ private fun Customer7030BreakdownCard(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                text = "Aapki 30% Kamai ka Pura Hisab",
+                text = "Aapki Kamai ka Pura Hisab",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                 color = Color(0xFF86EFAC),
             )
@@ -713,6 +838,19 @@ private fun UserWithdrawalStatusRow(req: UserWithdrawalRecord) {
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = Color.White,
                 )
+                if (req.maskedPan.isNotBlank() || req.panHolderName.isNotBlank()) {
+                    Text(
+                        text = buildString {
+                            if (req.maskedPan.isNotBlank()) append("PAN: ${req.maskedPan}")
+                            if (req.panHolderName.isNotBlank()) {
+                                if (isNotEmpty()) append(" • ")
+                                append(req.panHolderName)
+                            }
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = GoldHighlight,
+                    )
+                }
                 Text(
                     text = "${req.coinsSpent} Coins • ${req.dateTimeText}",
                     style = MaterialTheme.typography.bodySmall,

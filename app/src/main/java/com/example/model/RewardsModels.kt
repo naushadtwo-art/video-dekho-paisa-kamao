@@ -33,8 +33,7 @@ fun isAllowedVideoContent(title: String, subtitle: String, artistOrHero: String)
 }
 
 /**
- * Automatic, tamper-proof YouTube-style 70/30 revenue split calculator.
- * Example: ₹1000 -> ₹700 Malik (70%), ₹300 Customer Coin Pool (30% = 3000 Coins at 10 Coins = ₹1).
+ * Coin & revenue accounting helper (10 Coins = ₹1).
  */
 object RevenueSplitCalculator {
     const val MALIK_PERCENT = 70
@@ -70,7 +69,7 @@ data class VideoItem(
     val isWatched: Boolean = false,
     val isSample: Boolean = false,
 ) {
-    /** User rate: 1000 Coin = ₹100 (10 Coins = ₹1) */
+    /** User rate: 100 Coin = ₹1 (1000 Coin = ₹10) */
     val rewardRupees: Int get() = rewardCoins / RewardsUiState.COINS_PER_RUPEE
 }
 
@@ -172,6 +171,45 @@ fun isPlausibleRealUtr(raw: String): Boolean {
     return true
 }
 
+const val DUPLICATE_PAN_ERROR = "Ye PAN pehle se use ho raha hai"
+private val PAN_REGEX = Regex("^[A-Z]{5}[0-9]{4}[A-Z]$")
+
+fun normalizePanNumber(rawPan: String): String =
+    rawPan.trim().uppercase().filter { it.isLetterOrDigit() }
+
+fun isValidPanNumber(rawPan: String): Boolean {
+    val clean = normalizePanNumber(rawPan)
+    if (!PAN_REGEX.matches(clean)) return false
+    if (clean.substring(0, 5).toSet().size <= 1) return false
+    if (clean.substring(5, 9) == "0000") return false
+    val blocked = listOf("FAKE", "TEST", "DEMO", "DUMMY", "XXXX", "NULL", "NONE")
+    return blocked.none { clean.contains(it) }
+}
+
+fun maskPanNumber(rawPan: String): String {
+    val clean = normalizePanNumber(rawPan)
+    if (clean.length != 10) return "**********"
+    return "${clean.take(2)}***${clean.substring(5)}"
+}
+
+fun normalizeHolderName(rawName: String): String =
+    rawName.trim().replace(Regex("\\s+"), " ")
+
+fun isValidHolderName(rawName: String): Boolean {
+    val clean = normalizeHolderName(rawName)
+    if (clean.length < 3 || clean.length > 80) return false
+    val letterCount = clean.count { it.isLetter() }
+    return letterCount >= 2 && clean.all { it.isLetter() || it == ' ' || it == '.' }
+}
+
+fun doHolderNamesMatch(panHolderName: String, bankOrUpiHolderName: String): Boolean {
+    if (!isValidHolderName(panHolderName) || !isValidHolderName(bankOrUpiHolderName)) return false
+    return normalizeHolderName(panHolderName).equals(
+        normalizeHolderName(bankOrUpiHolderName),
+        ignoreCase = true,
+    )
+}
+
 data class VideoComment(
     val id: String,
     val videoId: String,
@@ -247,7 +285,7 @@ data class AdminWithdrawalRecord(
     val amountRupees: Int,
     val dateTimeText: String,
     val destination: String,
-    val status: String = "24 Ghante me transfer",
+    val status: String = "Pending Owner Payout",
 )
 
 data class UserWithdrawalRecord(
@@ -256,6 +294,9 @@ data class UserWithdrawalRecord(
     val coinsSpent: Int,
     val amountRupees: Int,
     val upiId: String,
+    val maskedPan: String = "",
+    val panHolderName: String = "",
+    val bankAccountHolderName: String = "",
     val dateTimeText: String,
     val status: String = WithdrawalStatus.PENDING_OWNER_APPROVAL,
 )
@@ -307,7 +348,9 @@ data class AdminState(
 data class RewardsUiState(
     val showSplash: Boolean = true,
     val isOnline: Boolean = true,
-    val isAppPublished: Boolean = false,
+    val isAppEnabled: Boolean = true,
+    val isUpdatingAppEnabled: Boolean = false,
+    val ownerPanelFeedback: String? = null,
     val isAuthReady: Boolean = false,
     val showAutoCompanyAd: Boolean = false,
     val autoAdCompletedOnce: Boolean = false,
@@ -319,6 +362,10 @@ data class RewardsUiState(
     val securityBlockMessage: String = "",
     val cooldownUntilEpochMs: Long = 0L,
     val cooldownRemainingSec: Long = 0L,
+    val rewardedAdsWatchedToday: Int = 0,
+    val rewardedCooldownUntilEpochMs: Long = 0L,
+    val rewardedCooldownRemainingSec: Long = 0L,
+    val isRewardedAdInProgress: Boolean = false,
     val recentVideosInLastMinute: Int = 0,
     val referralCode: String = "",
     val pendingReferrerCode: String = "",
@@ -331,14 +378,17 @@ data class RewardsUiState(
     val userCoins: Int = 0,
     val goalRupees: Int = 1000,
     val userUpiId: String = "",
+    val isSubmittingWithdrawal: Boolean = false,
     val userWithdrawals: List<UserWithdrawalRecord> = emptyList(),
     val dailyBonusClaimed: Boolean = false,
     val videosWatchedCount: Int = 0,
     val adsWatchedCount: Int = 0,
     val totalAppVideoViews: Long = 0L,
     val totalAppAdViews: Long = 0L,
-    val streakDays: Int = 0,
     val searchQuery: String = "",
+    val youtubeSearchQuery: String = "",
+    val youtubeSearchState: YouTubeSearchUiState = YouTubeSearchUiState.Idle,
+    val activeYouTubeVideo: YouTubeVideoResult? = null,
     val selectedCategory: VideoCategory = VideoCategory.ALL,
     val activeVideo: VideoItem? = null,
     val pendingVideoAfterAd: VideoItem? = null,
@@ -347,21 +397,23 @@ data class RewardsUiState(
     val likedVideoIds: Set<String> = emptySet(),
     val subscribedChannels: Set<String> = emptySet(),
     val videoComments: Map<String, List<VideoComment>> = emptyMap(),
-    val admobBannerId: String = "CA-APP-PUB-XXXX",
-    val admobInterstitialId: String = "CA-APP-PUB-XXXX",
+    val admobBannerId: String = "ca-app-pub-4921129563955917/2372802760",
+    val admobInterstitialId: String = "ca-app-pub-4921129563955917/4839799954",
+    val admobRewardedId: String = "ca-app-pub-4921129563955917/2488134639",
     val toastMessage: String? = null,
-    val videos: List<VideoItem> = defaultSampleVideos(),
+    val videos: List<VideoItem> = emptyList(),
     val companyAds: List<RealCompanyAd> = emptyList(),
     val myAdSubmissions: List<AdSubmissionItem> = emptyList(),
     val tasks: List<RewardTask> = defaultRealTasks(),
     val transactions: List<RewardTransaction> = emptyList(),
     val adminState: AdminState = AdminState(),
 ) {
-    /** Strict final rate: 1000 Coin = ₹100 (10 Coins = ₹1) */
+    /** Strict final rate: 100 Coin = ₹1 (1000 Coin = ₹10) */
     val balanceRupees: Int get() = userCoins / COINS_PER_RUPEE
     val canUserWithdraw: Boolean get() = userCoins >= USER_MIN_WITHDRAW_COINS
     val coinsBlockedBySecurity: Boolean get() = false
-    val isInVideoCooldown: Boolean get() = cooldownRemainingSec > 0L
+    val isInVideoCooldown: Boolean get() = false
+    val isInRewardedCooldown: Boolean get() = rewardedCooldownRemainingSec > 0L
     val activeCompanyAd: RealCompanyAd? get() = companyAds.firstOrNull { it.active }
 
     val adEarnedCoins: Int
@@ -378,18 +430,19 @@ data class RewardsUiState(
     val totalEarnedRupees: Int get() = totalEarnedCoins / COINS_PER_RUPEE
 
     companion object {
-        const val COINS_PER_RUPEE = 10
+        const val COINS_PER_RUPEE = 100
         const val USER_MIN_WITHDRAW_COINS = 1000
-        const val USER_MIN_WITHDRAW_RUPEES = 100
+        const val USER_MIN_WITHDRAW_RUPEES = 10
         const val AUTO_COMPANY_AD_SECONDS = 30
         const val GROSS_RUPEES_PER_AD_VIEW = 10
         const val GROSS_RUPEES_PER_VIDEO_VIEW = 10
-        const val AD_WATCH_REWARD_COINS = 30
+        const val REWARDED_AD_COINS = 20
+        const val AD_WATCH_REWARD_COINS = REWARDED_AD_COINS
+        const val REWARDED_AD_COOLDOWN_MS = 30_000L
+        const val REWARDED_AD_BUTTON_LABEL = "Unlimited Ad Dekho, Har Ad Par 20 Coin Lo"
+        const val REWARDED_AD_UNAVAILABLE_MESSAGE = "Ad abhi nahi aaya, thodi der baad try karo"
         const val VIDEO_WATCH_REWARD_COINS = 30
         const val ADMOB_ESTIMATED_OWNER_RUPEES_PER_AD = 7
-        const val SPEED_LIMIT_MAX_VIDEOS = 10
-        const val SPEED_LIMIT_WINDOW_MS = 60_000L
-        const val SPEED_LIMIT_COOLDOWN_MS = 3_600_000L
         const val SHARE_REWARD_COINS = 5
         const val REFERRAL_VIDEO_REWARD_COINS = 50
     }
@@ -398,17 +451,17 @@ data class RewardsUiState(
 private fun defaultRealTasks(): List<RewardTask> = listOf(
     RewardTask(
         id = "task_watch_real_ad",
-        title = "Company Ad Dekho (30% Hissa)",
-        description = "Ad se aaye paise ka 30% dekhne wale Customer ko Coin me milta hai",
-        rewardCoins = RewardsUiState.AD_WATCH_REWARD_COINS,
+        title = "Rewarded Ad Dekho (+20 Coins)",
+        description = "Ad poora dekhne par aapko 20 Reward Coins milte hain",
+        rewardCoins = RewardsUiState.REWARDED_AD_COINS,
         currentProgress = 0,
         targetProgress = 1,
         targetTab = MainTab.HOME,
     ),
     RewardTask(
         id = "task_watch_real_video",
-        title = "Video Dekho (30% Hissa)",
-        description = "Har Video ki kamai ka 30% tumko Coin me milega (1 Video = 1 Baar)",
+        title = "Video Dekho (+30 Coins)",
+        description = "Har Video poora dekhne par aapko +30 Coin milta hai",
         rewardCoins = RewardsUiState.VIDEO_WATCH_REWARD_COINS,
         currentProgress = 0,
         targetProgress = 1,
@@ -416,56 +469,11 @@ private fun defaultRealTasks(): List<RewardTask> = listOf(
     ),
     RewardTask(
         id = "task_goal_1000",
-        title = "1000 Coin (₹100) Milestone",
-        description = "Ad aur Video dekh kar 1000 Coin (₹100) poore karo",
+        title = "1000 Coin Milestone",
+        description = "Ad aur Video dekh kar 1000 Coin poore karo",
         rewardCoins = 0,
         currentProgress = 0,
         targetProgress = 1000,
         targetTab = MainTab.WALLET,
-    ),
-)
-
-fun defaultSampleVideos(): List<VideoItem> = listOf(
-    VideoItem(
-        id = "sample_gaane_1",
-        title = "Desi Beats Superhit Gaana",
-        subtitle = "Naya Hit Gaana — 30% Kamai Customer Ko",
-        artistOrHero = "Desi Beats Studio",
-        category = VideoCategory.GAANE,
-        durationSec = 10,
-        rewardCoins = RewardsUiState.VIDEO_WATCH_REWARD_COINS,
-        viewCount = 124L,
-        likeCount = 18L,
-        commentCount = 2L,
-        thumbnailRes = R.drawable.img_thumb_music_1797667967000,
-        isSample = true,
-    ),
-    VideoItem(
-        id = "sample_natak_2",
-        title = "Parivar Aur Pyar — Asli Natak",
-        subtitle = "Dil Chhu Lene Wala Natak — 30% Kamai Customer Ko",
-        artistOrHero = "Rangmanch Natak Group",
-        category = VideoCategory.NATAK,
-        durationSec = 10,
-        rewardCoins = RewardsUiState.VIDEO_WATCH_REWARD_COINS,
-        viewCount = 96L,
-        likeCount = 14L,
-        commentCount = 1L,
-        thumbnailRes = R.drawable.img_hero_rewards_1797667946815,
-        isSample = true,
-    ),
-    VideoItem(
-        id = "sample_comedy_3",
-        title = "Desi Bhai Ka Full Comedy Tadka",
-        subtitle = "Nonstop Comedy — 30% Kamai Customer Ko",
-        artistOrHero = "Hasya Samrat Comedy",
-        category = VideoCategory.COMEDY,
-        durationSec = 10,
-        rewardCoins = RewardsUiState.VIDEO_WATCH_REWARD_COINS,
-        viewCount = 182L,
-        likeCount = 27L,
-        commentCount = 4L,
-        thumbnailRes = R.drawable.img_thumb_cricket_1797667966058,
-        isSample = true,
     ),
 )

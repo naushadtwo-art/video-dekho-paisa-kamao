@@ -19,7 +19,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -83,9 +85,10 @@ fun BrandLogoBadge(
 
 @Composable
 fun BrandHeaderBar(
-    balanceRupees: Int,
+    balanceCoins: Int,
     onWalletClick: () -> Unit,
     onMeriKamaiClick: () -> Unit = {},
+    onSettingsClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val walletDesc = stringResource(R.string.cd_wallet_balance)
@@ -170,7 +173,7 @@ fun BrandHeaderBar(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .clickable(onClick = onWalletClick)
-                    .semantics { contentDescription = "$walletDesc ₹$balanceRupees" }
+                    .semantics { contentDescription = "$walletDesc $balanceCoins Coins" }
                     .testTag("header_wallet_chip"),
                 color = Color.White,
                 shape = RoundedCornerShape(50),
@@ -188,7 +191,7 @@ fun BrandHeaderBar(
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = "₹$balanceRupees",
+                        text = "${balanceCoins}c",
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 13.sp,
@@ -197,6 +200,18 @@ fun BrandHeaderBar(
                         maxLines = 1,
                     )
                 }
+            }
+
+            IconButton(
+                onClick = onSettingsClick,
+                modifier = Modifier.testTag("header_settings_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = stringResource(R.string.cd_settings),
+                    tint = Color.White,
+                    modifier = Modifier.size(21.dp),
+                )
             }
         }
     }

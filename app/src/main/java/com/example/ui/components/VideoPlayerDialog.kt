@@ -74,18 +74,6 @@ fun VideoPlayerDialog(
 ) {
     val context = LocalContext.current
     var openedOnce by remember(video.id) { mutableStateOf(false) }
-    val isBuiltInSample = video.isSample || video.videoUrl.isBlank()
-    var remainingSec by remember(video.id) { mutableIntStateOf(video.durationSec.coerceAtLeast(5)) }
-
-    LaunchedEffect(video.id, isBuiltInSample) {
-        if (isBuiltInSample) {
-            while (remainingSec > 0) {
-                delay(1000L)
-                remainingSec--
-            }
-            openedOnce = true
-        }
-    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -114,7 +102,7 @@ fun VideoPlayerDialog(
                         shape = RoundedCornerShape(50),
                     ) {
                         Text(
-                            text = if (video.isSample) "SAMPLE VIDEO" else "ASLI VIDEO",
+                            text = "ASLI VIDEO",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                             color = Color.Black,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -148,62 +136,19 @@ fun VideoPlayerDialog(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    if (isBuiltInSample && video.thumbnailRes != null) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(16f / 9f)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color.Black),
-                        ) {
-                            Image(
-                                painter = painterResource(id = video.thumbnailRes),
-                                contentDescription = video.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                            Surface(
-                                color = Color.Black.copy(alpha = 0.8f),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(10.dp),
-                            ) {
-                                Text(
-                                    text = if (remainingSec > 0) "${remainingSec}s chal raha hai…" else "Poora dekha ✓",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = if (remainingSec > 0) GoldHighlight else Color(0xFF86EFAC),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                )
-                            }
-                            LinearProgressIndicator(
-                                progress = {
-                                    val total = video.durationSec.coerceAtLeast(5).toFloat()
-                                    ((total - remainingSec) / total).coerceIn(0f, 1f)
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(5.dp)
-                                    .align(Alignment.BottomCenter),
-                                color = GoldBright,
-                                trackColor = Color.White.copy(alpha = 0.25f),
-                            )
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(72.dp)
-                                .clip(CircleShape)
-                                .background(GoldBright),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                tint = Color.Black,
-                                modifier = Modifier.size(42.dp),
-                            )
-                        }
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(CircleShape)
+                            .background(GoldBright),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.Black,
+                            modifier = Modifier.size(42.dp),
+                        )
                     }
 
                     Text(
@@ -252,24 +197,11 @@ fun VideoPlayerDialog(
                         }
                     }
 
-                    Surface(
-                        color = Color(0xFF0F2E1A),
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, Color(0xFF25D366)),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.fraud_vpn_banner_title),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                            color = Color(0xFF86EFAC),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                        )
-                    }
-
                     Text(
                         text = if (video.isWatched) {
-                            "Is Video ki kamai ka 30% (+${video.rewardCoins} Coin) aapko mil chuka hai • 1 Video = 1 Baar"
+                            "Is Video par +${video.rewardCoins} Coin aapko mil chuka hai • 1 Video = 1 Baar"
                         } else {
-                            "Is Video ki kamai ka 30% tumko milega (+${video.rewardCoins} Coin = ₹${video.rewardRupees})"
+                            "Is Video ko dekhne par +${video.rewardCoins} Coin milenge"
                         },
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                         color = Color(0xFF86EFAC),
@@ -316,7 +248,7 @@ fun VideoPlayerDialog(
                     ) {
                         Text(
                             text = if (openedOnce && !video.isWatched) {
-                                "Save Karo & +${video.rewardCoins} Coin Pao (30%)"
+                                "Save Karo & +${video.rewardCoins} Coin Pao"
                             } else {
                                 stringResource(R.string.player_close)
                             },

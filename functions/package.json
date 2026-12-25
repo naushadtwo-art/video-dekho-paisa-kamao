@@ -1,0 +1,12 @@
+{
+  "name": "videodekho-youtube-proxy",
+  "description": "Server-side YouTube Data API v3 proxy keeping YOUTUBE_API_KEY strictly in server secrets.",
+  "main": "index.js",
+  "engines": {
+    "node": "20"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.0.0"
+  }
+}

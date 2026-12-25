@@ -20,13 +20,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Campaign
-import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -61,30 +58,32 @@ import com.example.ui.theme.GoldHighlight
 import kotlinx.coroutines.delay
 
 /**
- * YouTube-style 30-second Company Ad gate shown right after app launch (and before video playback).
- * - Shows a Skip button that unlocks strictly AFTER 5 seconds.
- * - Shows ONLY a real Company Ad published by Malik; if no company has placed an ad yet,
- *   honestly displays "Yaha Aapki Company ka Ad Aa Sakta Hai - Contact Karo" with zero fake ads.
- * - Clearly shows the 70% Malik / 30% Viewer revenue split.
+ * Full-screen Company Ad display shown ONLY when a real Company Ad published by Malik is active.
+ * Google AdMob Interstitial & Rewarded ads are handled by the real Google Mobile Ads SDK via AdMobManager.
  */
 @Composable
 fun AutoCompanyAdScreen(
     activeAd: RealCompanyAd?,
-    interstitialAdId: String = AdMobConfig.DEFAULT_INTERSTITIAL_AD_ID,
-    onContactForAd: () -> Unit,
     onAdFinishedAutoPlayVideo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (activeAd == null) {
+        LaunchedEffect(Unit) {
+            onAdFinishedAutoPlayVideo()
+        }
+        return
+    }
+
     val context = LocalContext.current
-    val totalSeconds = (activeAd?.durationSec ?: 30).coerceIn(5, 60)
+    val totalSeconds = activeAd.durationSec.coerceIn(5, 60)
     val skipUnlockElapsed = 5
-    var secondsLeft by remember(activeAd?.id ?: "empty_slot") { mutableIntStateOf(totalSeconds) }
+    var secondsLeft by remember(activeAd.id) { mutableIntStateOf(totalSeconds) }
     val elapsed = (totalSeconds - secondsLeft).coerceAtLeast(0)
     val canSkip = elapsed >= skipUnlockElapsed
     val skipCountdown = (skipUnlockElapsed - elapsed).coerceAtLeast(0)
     val progress = (elapsed.toFloat() / totalSeconds.toFloat()).coerceIn(0f, 1f)
 
-    LaunchedEffect(activeAd?.id ?: "empty_slot") {
+    LaunchedEffect(activeAd.id) {
         while (secondsLeft > 0) {
             delay(1000L)
             secondsLeft -= 1
@@ -96,7 +95,7 @@ fun AutoCompanyAdScreen(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
-            .testTag(if (activeAd != null) "auto_company_ad_screen" else "empty_company_ad_screen"),
+            .testTag("auto_company_ad_screen"),
     ) {
         Column(
             modifier = Modifier
@@ -117,7 +116,7 @@ fun AutoCompanyAdScreen(
                     shape = RoundedCornerShape(50),
                 ) {
                     Text(
-                        text = if (activeAd != null) "COMPANY AD • 30s" else "AD - Sponsored by Google • 30s",
+                        text = "COMPANY AD • ${totalSeconds}s",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
                         color = Color.Black,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -140,160 +139,8 @@ fun AutoCompanyAdScreen(
                 }
             }
 
-            // Center content: Real Company Ad OR Google AdMob 30s Interstitial Ad Slot
-            if (activeAd == null) {
-                Card(
-                    modifier = Modifier
-                        .widthIn(max = 460.dp)
-                        .fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0D141F)),
-                    border = BorderStroke(2.dp, Color(0xFF3B82F6)),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        BrandLogoBadge(size = 64.dp, borderWidth = 2.5.dp)
-
-                        Surface(
-                            color = Color(0xFF1E3A8A),
-                            shape = RoundedCornerShape(50),
-                            border = BorderStroke(1.dp, Color(0xFF60A5FA)),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.ad_sponsored_by_google),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                            )
-                        }
-
-                        Surface(
-                            color = Color(0xFF0A0A0A),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.6f)),
-                        ) {
-                            Text(
-                                text = "Interstitial Ad ID: ${interstitialAdId.ifBlank { AdMobConfig.DEFAULT_INTERSTITIAL_AD_ID }}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFF93C5FD),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                            )
-                        }
-
-                        Surface(
-                            color = Color(0xFF25D366),
-                            shape = RoundedCornerShape(50),
-                        ) {
-                            Text(
-                                text = "1 Ad = +30 Coin (30% Hissa)",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = Color.Black,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
-                            )
-                        }
-                        Text(
-                            text = stringResource(R.string.ad_30_percent_notice),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = Color(0xFF86EFAC),
-                            textAlign = TextAlign.Center,
-                        )
-
-                        Text(
-                            text = stringResource(R.string.empty_ad_slot_title),
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                lineHeight = 24.sp,
-                            ),
-                            color = Color.White,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.testTag("empty_ad_slot_title"),
-                        )
-
-                        Text(
-                            text = "Apni Dukaan ya Company ka Ad lagane ke liye neeche click karein",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFE5E7EB),
-                            textAlign = TextAlign.Center,
-                        )
-
-                        Surface(
-                            color = Color(0xFF1F1F1F),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, Color(0xFF3F3F46)),
-                        ) {
-                            Text(
-                                text = "1 Din - ₹499 • 7 Din - ₹1999 • 30 Din - ₹4999\nWhatsApp: ${ShareAndInstallHelper.OWNER_CONTACT_NUMBER}",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = GoldHighlight,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            )
-                        }
-
-                        RevenueSplitBanner(
-                            compact = true,
-                            modifier = Modifier.testTag("empty_ad_split_banner"),
-                        )
-
-                        Button(
-                            onClick = onContactForAd,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .testTag("empty_ad_contact_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = GoldBright,
-                                contentColor = Color.Black,
-                            ),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Campaign,
-                                contentDescription = null,
-                                tint = Color.Black,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Text(
-                                text = "  ${stringResource(R.string.empty_ad_contact_cta)}",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                ShareAndInstallHelper.openWhatsAppChat(
-                                    context = context,
-                                    phone10Digits = ShareAndInstallHelper.OWNER_CONTACT_NUMBER,
-                                    message = "Namaste Malik, mujhe apni Company ka Ad Video Dekho Paisa Kamao App me lagwana hai.",
-                                )
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("empty_ad_whatsapp_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.5.dp, Color(0xFF25D366)),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Chat,
-                                contentDescription = null,
-                                tint = Color(0xFF4ADE80),
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = "  ${stringResource(R.string.real_owner_whatsapp_cta)}",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White,
-                            )
-                        }
-                    }
-                }
-            } else {
+            // Center content: Real Company Ad
+            run {
                 Column(
                     modifier = Modifier.widthIn(max = 440.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -382,18 +229,13 @@ fun AutoCompanyAdScreen(
                         }
                     }
 
-                    RevenueSplitBanner(
-                        compact = true,
-                        modifier = Modifier.testTag("company_ad_revenue_split_banner"),
-                    )
-
                     Surface(
                         color = Color(0xFF1F1F1F),
                         shape = RoundedCornerShape(50),
                         border = BorderStroke(1.dp, GoldBright),
                     ) {
                         Text(
-                            text = "Real Reward: +${activeAd.rewardCoinsPerView} Coins (30% Hissa)",
+                            text = "Real Reward: +${activeAd.rewardCoinsPerView} Coins",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
                             color = GoldHighlight,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),

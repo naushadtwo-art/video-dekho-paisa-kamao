@@ -133,18 +133,49 @@ class LocalRewardsStorage(context: Context) {
     fun loadVideoMalik70(): Int = prefs.getInt(KEY_VIDEO_MALIK_70, 0)
     fun loadVideoCustomer30(): Int = prefs.getInt(KEY_VIDEO_CUSTOMER_30, 0)
 
-    fun saveAdMobIds(bannerId: String, interstitialId: String) {
+    private fun isLegacyOrInvalidAdUnitId(value: String): Boolean {
+        val trimmed = value.trim()
+        return trimmed.isBlank() ||
+            Regex("x{4}", RegexOption.IGNORE_CASE).containsMatchIn(trimmed) ||
+            trimmed.contains("3940256099942544") ||
+            trimmed.contains("1284604883")
+    }
+
+    fun saveAdMobIds(
+        bannerId: String,
+        interstitialId: String,
+        rewardedId: String = "ca-app-pub-4921129563955917/2488134639",
+    ) {
+        val cleanBanner = bannerId.trim().takeUnless(::isLegacyOrInvalidAdUnitId)
+            ?: "ca-app-pub-4921129563955917/2372802760"
+        val cleanInterstitial = interstitialId.trim().takeUnless(::isLegacyOrInvalidAdUnitId)
+            ?: "ca-app-pub-4921129563955917/4839799954"
+        val cleanRewarded = rewardedId.trim().takeUnless(::isLegacyOrInvalidAdUnitId)
+            ?: "ca-app-pub-4921129563955917/2488134639"
         prefs.edit()
-            .putString(KEY_ADMOB_BANNER_ID, bannerId.trim().ifBlank { "CA-APP-PUB-XXXX" })
-            .putString(KEY_ADMOB_INTERSTITIAL_ID, interstitialId.trim().ifBlank { "CA-APP-PUB-XXXX" })
+            .putString(KEY_ADMOB_BANNER_ID, cleanBanner)
+            .putString(KEY_ADMOB_INTERSTITIAL_ID, cleanInterstitial)
+            .putString(KEY_ADMOB_REWARDED_ID, cleanRewarded)
             .apply()
     }
 
     fun loadAdMobBannerId(): String =
-        prefs.getString(KEY_ADMOB_BANNER_ID, "CA-APP-PUB-XXXX")?.ifBlank { "CA-APP-PUB-XXXX" } ?: "CA-APP-PUB-XXXX"
+        prefs.getString(KEY_ADMOB_BANNER_ID, "ca-app-pub-4921129563955917/2372802760")
+            ?.trim()
+            ?.takeUnless(::isLegacyOrInvalidAdUnitId)
+            ?: "ca-app-pub-4921129563955917/2372802760"
 
     fun loadAdMobInterstitialId(): String =
-        prefs.getString(KEY_ADMOB_INTERSTITIAL_ID, "CA-APP-PUB-XXXX")?.ifBlank { "CA-APP-PUB-XXXX" } ?: "CA-APP-PUB-XXXX"
+        prefs.getString(KEY_ADMOB_INTERSTITIAL_ID, "ca-app-pub-4921129563955917/4839799954")
+            ?.trim()
+            ?.takeUnless(::isLegacyOrInvalidAdUnitId)
+            ?: "ca-app-pub-4921129563955917/4839799954"
+
+    fun loadAdMobRewardedId(): String =
+        prefs.getString(KEY_ADMOB_REWARDED_ID, "ca-app-pub-4921129563955917/2488134639")
+            ?.trim()
+            ?.takeUnless(::isLegacyOrInvalidAdUnitId)
+            ?: "ca-app-pub-4921129563955917/2488134639"
 
     fun saveAdminWithdrawals(records: List<AdminWithdrawalRecord>) {
         val arr = JSONArray()
@@ -174,7 +205,7 @@ class LocalRewardsStorage(context: Context) {
                             amountRupees = obj.getInt("amountRupees"),
                             dateTimeText = obj.getString("dateTimeText"),
                             destination = obj.getString("destination"),
-                            status = obj.optString("status", "24 Ghante me transfer"),
+                            status = obj.optString("status", "Pending Owner Payout"),
                         ),
                     )
                 }
@@ -243,6 +274,9 @@ class LocalRewardsStorage(context: Context) {
                     .put("coinsSpent", rec.coinsSpent)
                     .put("amountRupees", rec.amountRupees)
                     .put("upiId", rec.upiId)
+                    .put("maskedPan", rec.maskedPan)
+                    .put("panHolderName", rec.panHolderName)
+                    .put("bankAccountHolderName", rec.bankAccountHolderName)
                     .put("dateTimeText", rec.dateTimeText)
                     .put("status", rec.status),
             )
@@ -264,6 +298,9 @@ class LocalRewardsStorage(context: Context) {
                             coinsSpent = obj.getInt("coinsSpent"),
                             amountRupees = obj.getInt("amountRupees"),
                             upiId = obj.getString("upiId"),
+                            maskedPan = obj.optString("maskedPan", ""),
+                            panHolderName = obj.optString("panHolderName", ""),
+                            bankAccountHolderName = obj.optString("bankAccountHolderName", ""),
                             dateTimeText = obj.getString("dateTimeText"),
                             status = obj.optString("status", WithdrawalStatus.PENDING_OWNER_APPROVAL),
                         ),
@@ -297,6 +334,31 @@ class LocalRewardsStorage(context: Context) {
 
     fun loadCooldownUntil(): Long = prefs.getLong(KEY_COOLDOWN_UNTIL_MS, 0L)
 
+    fun loadRewardedAdsWatchedToday(todayDate: String): Int {
+        val storedDate = prefs.getString(KEY_REWARDED_AD_DATE, "") ?: ""
+        if (storedDate != todayDate) {
+            prefs.edit()
+                .putString(KEY_REWARDED_AD_DATE, todayDate)
+                .putInt(KEY_REWARDED_AD_TODAY_COUNT, 0)
+                .apply()
+            return 0
+        }
+        return prefs.getInt(KEY_REWARDED_AD_TODAY_COUNT, 0).coerceAtLeast(0)
+    }
+
+    fun saveRewardedAdsWatchedToday(todayDate: String, count: Int) {
+        prefs.edit()
+            .putString(KEY_REWARDED_AD_DATE, todayDate)
+            .putInt(KEY_REWARDED_AD_TODAY_COUNT, count.coerceAtLeast(0))
+            .apply()
+    }
+
+    fun saveRewardedCooldownUntil(epochMs: Long) {
+        prefs.edit().putLong(KEY_REWARDED_COOLDOWN_UNTIL_MS, epochMs).apply()
+    }
+
+    fun loadRewardedCooldownUntil(): Long = prefs.getLong(KEY_REWARDED_COOLDOWN_UNTIL_MS, 0L)
+
     fun saveOwnerApprovalQueue(records: List<UserWithdrawalRecord>) {
         val arr = JSONArray()
         records.forEach { rec ->
@@ -307,6 +369,9 @@ class LocalRewardsStorage(context: Context) {
                     .put("coinsSpent", rec.coinsSpent)
                     .put("amountRupees", rec.amountRupees)
                     .put("upiId", rec.upiId)
+                    .put("maskedPan", rec.maskedPan)
+                    .put("panHolderName", rec.panHolderName)
+                    .put("bankAccountHolderName", rec.bankAccountHolderName)
                     .put("dateTimeText", rec.dateTimeText)
                     .put("status", rec.status),
             )
@@ -328,6 +393,9 @@ class LocalRewardsStorage(context: Context) {
                             coinsSpent = obj.getInt("coinsSpent"),
                             amountRupees = obj.getInt("amountRupees"),
                             upiId = obj.getString("upiId"),
+                            maskedPan = obj.optString("maskedPan", ""),
+                            panHolderName = obj.optString("panHolderName", ""),
+                            bankAccountHolderName = obj.optString("bankAccountHolderName", ""),
                             dateTimeText = obj.getString("dateTimeText"),
                             status = obj.optString("status", WithdrawalStatus.PENDING_OWNER_APPROVAL),
                         ),
@@ -384,11 +452,32 @@ class LocalRewardsStorage(context: Context) {
     fun loadSubscribedChannels(): Set<String> =
         prefs.getStringSet(KEY_SUBSCRIBED_CHANNELS, emptySet())?.toSet() ?: emptySet()
 
-    fun saveAppPublished(published: Boolean) {
-        prefs.edit().putBoolean(KEY_APP_PUBLISHED, published).apply()
+    fun savePanOwner(panHash: String, ownerUid: String) {
+        if (panHash.isBlank() || ownerUid.isBlank()) return
+        val map = runCatching {
+            JSONObject(prefs.getString(KEY_PAN_REGISTRY, null) ?: "{}")
+        }.getOrDefault(JSONObject())
+        if (!map.has(panHash)) {
+            map.put(panHash, ownerUid)
+            prefs.edit().putString(KEY_PAN_REGISTRY, map.toString()).apply()
+        }
     }
 
-    fun isAppPublished(): Boolean = prefs.getBoolean(KEY_APP_PUBLISHED, false)
+    fun loadPanOwner(panHash: String): String? {
+        if (panHash.isBlank()) return null
+        val raw = prefs.getString(KEY_PAN_REGISTRY, null) ?: return null
+        return runCatching {
+            val map = JSONObject(raw)
+            map.optString(panHash, "").takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    fun saveAppEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_APP_ENABLED, enabled).apply()
+    }
+
+    fun loadAppEnabled(defaultValue: Boolean = true): Boolean =
+        prefs.getBoolean(KEY_APP_ENABLED, defaultValue)
 
     fun saveWatchedVideoIds(ids: Set<String>) {
         prefs.edit().putStringSet(KEY_WATCHED_VIDEOS, ids).apply()
@@ -463,7 +552,7 @@ class LocalRewardsStorage(context: Context) {
         private const val KEY_BOUND_UID = "bound_device_uid"
         private const val KEY_DEVICE_DUAL_BLOCKED = "device_dual_account_blocked"
         private const val KEY_DEVICE_DUAL_REASON = "device_dual_account_reason"
-        private const val KEY_APP_PUBLISHED = "app_published_online"
+        private const val KEY_PAN_REGISTRY = "local_pan_owner_registry"
         private const val KEY_TODAY_ADMOB_EARNING = "today_admob_earning"
         private const val KEY_TODAY_COMPANY_EARNING = "today_company_earning"
         private const val KEY_COMPANY_AD_GROSS = "company_ad_gross_rupees"
@@ -475,5 +564,10 @@ class LocalRewardsStorage(context: Context) {
         private const val KEY_USER_TRANSACTIONS = "user_transactions_history"
         private const val KEY_ADMOB_BANNER_ID = "admob_banner_id"
         private const val KEY_ADMOB_INTERSTITIAL_ID = "admob_interstitial_id"
+        private const val KEY_ADMOB_REWARDED_ID = "admob_rewarded_id"
+        private const val KEY_REWARDED_AD_DATE = "rewarded_ad_date"
+        private const val KEY_REWARDED_AD_TODAY_COUNT = "rewarded_ad_today_count"
+        private const val KEY_REWARDED_COOLDOWN_UNTIL_MS = "rewarded_ad_cooldown_until_ms"
+        private const val KEY_APP_ENABLED = "global_app_enabled"
     }
 }

@@ -64,7 +64,6 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.ShareAndInstallHelper
 import com.example.model.VideoCategory
-import com.example.ui.components.MalikContactBar
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldHighlight
 
@@ -408,8 +407,6 @@ fun SubmitVideoScreen(
                 }
             }
         }
-
-        MalikContactBar()
     }
 }
 

@@ -89,7 +89,6 @@ import com.example.model.VideoItem
 import com.example.model.VideoSubmissionItem
 import com.example.model.WithdrawalStatus
 import com.example.model.maskUpiId
-import com.example.ui.components.RevenueSplitBanner
 import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldDeep
@@ -104,9 +103,10 @@ fun AdminScreen(
     adminState: AdminState,
     realVideos: List<VideoItem>,
     companyAds: List<RealCompanyAd>,
-    admobBannerId: String = "CA-APP-PUB-XXXX",
-    admobInterstitialId: String = "CA-APP-PUB-XXXX",
-    onSaveAdMobIds: (bannerId: String, interstitialId: String) -> Unit = { _, _ -> },
+    admobBannerId: String = "ca-app-pub-4921129563955917/2372802760",
+    admobInterstitialId: String = "ca-app-pub-4921129563955917/4839799954",
+    admobRewardedId: String = "ca-app-pub-4921129563955917/2488134639",
+    onSaveAdMobIds: (bannerId: String, interstitialId: String, rewardedId: String) -> Unit = { _, _, _ -> },
     onSetupPin: (pin: String, phone: String) -> Unit,
     onUnlockWithPin: (pin: String, phone: String) -> Unit,
     onLockPanel: () -> Unit,
@@ -399,12 +399,7 @@ fun AdminScreen(
                 }
             }
 
-            // 70% Malik / 30% Customer YouTube-style Revenue Split
-            item {
-                RevenueSplitBanner(compact = false)
-            }
-
-            // 3 Automatic Read-Only 70/30 Hisab Cards (Company Ad se Aaya, Video se Aaya, Total Meri Kamai 70%)
+            // 3 Automatic Read-Only Hisab Cards
             item {
                 Malik7030BreakdownSection(adminState = adminState)
             }
@@ -665,11 +660,12 @@ fun AdminScreen(
                 )
             }
 
-            // Google AdMob IDs Card (Baad me asli ID dalenge)
+            // Google AdMob IDs Card (Asli AdMob Unit IDs)
             item {
                 ManageAdMobIdsCard(
                     bannerId = admobBannerId,
                     interstitialId = admobInterstitialId,
+                    rewardedId = admobRewardedId,
                     onSave = onSaveAdMobIds,
                 )
             }
@@ -757,7 +753,7 @@ fun AdminScreen(
                             value = upiOrPhonePe,
                             onValueChange = { upiOrPhonePe = it },
                             label = { Text(stringResource(R.string.admin_label_upi)) },
-                            placeholder = { Text(AdminPayoutSettings.OWNER_UPI_AXL) },
+                            placeholder = { Text("UPI ID / PhonePe number") },
                             singleLine = true,
                             visualTransformation = if (showUpiPlain) VisualTransformation.None else PasswordVisualTransformation(),
                             trailingIcon = {
@@ -1182,6 +1178,23 @@ private fun OwnerApprovalRequestCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFD1D5DB),
                     )
+                    if (req.maskedPan.isNotBlank() || req.panHolderName.isNotBlank() || req.bankAccountHolderName.isNotBlank()) {
+                        Text(
+                            text = buildString {
+                                if (req.maskedPan.isNotBlank()) append("PAN: ${req.maskedPan}")
+                                if (req.panHolderName.isNotBlank()) {
+                                    if (isNotEmpty()) append(" • ")
+                                    append("PAN Naam: ${req.panHolderName}")
+                                }
+                                if (req.bankAccountHolderName.isNotBlank()) {
+                                    if (isNotEmpty()) append(" • ")
+                                    append("Bank Naam: ${req.bankAccountHolderName}")
+                                }
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = GoldHighlight,
+                        )
+                    }
                 }
                 Text(
                     text = "₹${req.amountRupees}",
@@ -1652,10 +1665,12 @@ private fun ManageRealCompanyAdsCard(
 private fun ManageAdMobIdsCard(
     bannerId: String,
     interstitialId: String,
-    onSave: (bannerId: String, interstitialId: String) -> Unit,
+    rewardedId: String,
+    onSave: (bannerId: String, interstitialId: String, rewardedId: String) -> Unit,
 ) {
     var bannerDraft by rememberSaveable(bannerId) { mutableStateOf(bannerId) }
     var interstitialDraft by rememberSaveable(interstitialId) { mutableStateOf(interstitialId) }
+    var rewardedDraft by rememberSaveable(rewardedId) { mutableStateOf(rewardedId) }
 
     Card(
         modifier = Modifier
@@ -1672,12 +1687,12 @@ private fun ManageAdMobIdsCard(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "Google AdMob Ad IDs (Baad me Asli ID Dalein)",
+                text = "Google AdMob Ad Unit IDs",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                 color = Color.White,
             )
             Text(
-                text = "Abhi placeholder IDs set hain (CA-APP-PUB-XXXX). Jab Google AdMob account ready ho, asli IDs daal kar Save karein.",
+                text = "Asli Google AdMob Banner, Interstitial aur Rewarded Ad Unit IDs set hain. Zaroorat padne par yahan se update karke Save kar sakte hain.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Color(0xFFD1D5DB),
             )
@@ -1701,8 +1716,18 @@ private fun ManageAdMobIdsCard(
                     .testTag("admin_admob_interstitial_input"),
                 shape = RoundedCornerShape(14.dp),
             )
+            OutlinedTextField(
+                value = rewardedDraft,
+                onValueChange = { rewardedDraft = it },
+                label = { Text("Rewarded Ad ID") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_admob_rewarded_input"),
+                shape = RoundedCornerShape(14.dp),
+            )
             Button(
-                onClick = { onSave(bannerDraft, interstitialDraft) },
+                onClick = { onSave(bannerDraft, interstitialDraft, rewardedDraft) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
@@ -1733,7 +1758,7 @@ private fun Malik7030BreakdownSection(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            text = "Pura 70% / 30% Hisab (Automatic • Read-Only)",
+            text = "Pura Kamai Hisab (Automatic • Read-Only)",
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
             color = GoldHighlight,
         )
@@ -1756,7 +1781,7 @@ private fun Malik7030BreakdownSection(
             modifier = Modifier.testTag("admin_hisab_video_card"),
         )
 
-        // 3. Total Meri Kamai (70% wala)
+        // 3. Total Meri Kamai
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1777,12 +1802,12 @@ private fun Malik7030BreakdownSection(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Text(
-                        text = "3. Total Meri Kamai (70% wala)",
+                        text = "3. Total Meri Kamai",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = GoldHighlight,
                     )
                     Text(
-                        text = "Company Ad (70%) + Video (70%) • Apne aap calculate hota hai",
+                        text = "Company Ad + Video • Apne aap calculate hota hai",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFFE5E7EB),
                     )
@@ -1834,14 +1859,14 @@ private fun Malik7030SplitCard(
                     modifier = Modifier.weight(1f),
                 )
                 HisabMetricBox(
-                    label = "Mera 70%",
+                    label = "Mera Hissa",
                     value = "₹$malik70Rupees",
                     accentColor = GoldHighlight,
                     containerColor = Color(0xFF2B2000),
                     modifier = Modifier.weight(1f),
                 )
                 HisabMetricBox(
-                    label = "Customer 30%",
+                    label = "Customer Coins",
                     value = "₹$customer30Rupees",
                     accentColor = Color(0xFF86EFAC),
                     containerColor = Color(0xFF0D2818),

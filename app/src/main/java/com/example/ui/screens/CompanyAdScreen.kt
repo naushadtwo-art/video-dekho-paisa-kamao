@@ -85,8 +85,7 @@ import com.example.model.AdOwnerType
 import com.example.model.AdSubmissionItem
 import com.example.model.SubmissionStatus
 import com.example.model.isPlausibleRealUtr
-import com.example.ui.components.MalikContactBar
-import com.example.ui.components.RevenueSplitBanner
+import com.example.ui.components.OwnerContactCtaButton
 import com.example.ui.components.UpiQrPaymentCard
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldHighlight
@@ -422,11 +421,6 @@ fun CompanyAdScreen(
                             )
                         }
                     }
-                }
-
-                // Revenue split transparency (70% Malik / 30% Viewer)
-                item {
-                    RevenueSplitBanner(compact = false)
                 }
 
                 // Always-visible Form: Company ka Naam, Mobile Number, Ad ka Video / Photo bhejo
@@ -957,82 +951,15 @@ fun CompanyAdScreen(
                     }
                 }
 
-                // 2 Big Action Buttons BELOW the form: WhatsApp Pe Baat Karo - 8791502271 & Call Karo
+                // Single Contact CTA BELOW the form (number shown only on tap)
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button(
-                            onClick = {
-                                val msg = "Namaste, mujhe Video Dekho Paisa Kamao app me apni Company ka Ad lagwana hai (${selectedPlan.label})."
-                                val ok = ShareAndInstallHelper.openWhatsAppChat(
-                                    context = context,
-                                    phone10Digits = ShareAndInstallHelper.OWNER_CONTACT_NUMBER,
-                                    message = msg,
-                                )
-                                if (!ok) {
-                                    onShowMessage("WhatsApp open nahi hua. Number: ${ShareAndInstallHelper.OWNER_CONTACT_NUMBER}")
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp)
-                                .testTag("company_btn_whatsapp"),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF25D366),
-                                contentColor = Color.Black,
-                            ),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Chat,
-                                contentDescription = null,
-                                tint = Color.Black,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Text(
-                                text = "  ${stringResource(R.string.company_btn_whatsapp)}",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        Button(
-                            onClick = {
-                                val ok = ShareAndInstallHelper.dialOwnerNumber(
-                                    context = context,
-                                    phone10Digits = ShareAndInstallHelper.OWNER_CONTACT_NUMBER,
-                                )
-                                if (!ok) {
-                                    onShowMessage("Dialer open nahi hua. Call karein: ${ShareAndInstallHelper.OWNER_CONTACT_NUMBER}")
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp)
-                                .testTag("company_btn_call"),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White,
-                                contentColor = Color.Black,
-                            ),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Call,
-                                contentDescription = null,
-                                tint = Color.Black,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Text(
-                                text = "  ${stringResource(R.string.company_btn_call)} (${ShareAndInstallHelper.OWNER_CONTACT_NUMBER})",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                            )
-                        }
-                    }
+                    OwnerContactCtaButton(
+                        prefillMessage = "Namaste, mujhe Video Dekho Paisa Kamao app me apni Company ka Ad lagwana hai (${selectedPlan.label}).",
+                        buttonTestTag = "company_btn_whatsapp",
+                    )
                 }
             }
         }
-
-        MalikContactBar()
     }
 }
 

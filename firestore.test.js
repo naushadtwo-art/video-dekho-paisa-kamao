@@ -169,29 +169,92 @@ test("Fake coin injection and unblocking are rejected by server rules", async ()
   );
 });
 
-test("User withdrawal enforces 1000 Coin = ₹100 rate strictly", async () => {
+test("User withdrawal enforces 100 Coin = ₹1 (1000 Coin = ₹10) rate, PAN, matching name, no Aadhaar, and Owner approval", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const now = new Date(Date.now() - 1000);
+  const PAN_HASH = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-  // Reject inflated ₹200 for 1000 coins
+  // Reject inflated ₹100 for 1000 coins (since 100 Coin = ₹1)
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).collection("withdrawals").doc("wd_bad").set({
       userId: ALICE_UID,
       coinsSpent: 1000,
-      amountRupees: 200,
+      amountRupees: 100,
       upiId: "alice@upi",
-      status: "PENDING",
+      panHash: PAN_HASH,
+      maskedPan: "AB*****34F",
+      panHolderName: "Alice Kumar",
+      bankAccountHolderName: "Alice Kumar",
+      status: "PENDING_OWNER_APPROVAL",
       createdAt: now,
     })
   );
 
-  // Valid ₹100 for 1000 coins (must start as PENDING_OWNER_APPROVAL)
+  // Reject mismatched PAN vs Bank/UPI names
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("withdrawals").doc("wd_mismatch").set({
+      userId: ALICE_UID,
+      coinsSpent: 1000,
+      amountRupees: 10,
+      upiId: "alice@upi",
+      panHash: PAN_HASH,
+      maskedPan: "AB*****34F",
+      panHolderName: "Alice Kumar",
+      bankAccountHolderName: "Ramesh Verma",
+      status: "PENDING_OWNER_APPROVAL",
+      createdAt: now,
+    })
+  );
+
+  // Reject any Aadhaar field
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("withdrawals").doc("wd_aadhaar").set({
+      userId: ALICE_UID,
+      coinsSpent: 1000,
+      amountRupees: 10,
+      upiId: "alice@upi",
+      panHash: PAN_HASH,
+      maskedPan: "AB*****34F",
+      panHolderName: "Alice Kumar",
+      bankAccountHolderName: "Alice Kumar",
+      aadhaarNumber: "123456789012",
+      status: "PENDING_OWNER_APPROVAL",
+      createdAt: now,
+    })
+  );
+
+  // Claim PAN in global panRegistry for Alice (1 PAN = 1 ID)
+  await assertSucceeds(
+    aliceDb.collection("panRegistry").doc(PAN_HASH).set({
+      panHash: PAN_HASH,
+      ownerUid: ALICE_UID,
+      maskedPan: "AB*****34F",
+      createdAt: now,
+    })
+  );
+
+  // Second user Bob CANNOT claim the same PAN
+  await assertFails(
+    bobDb.collection("panRegistry").doc(PAN_HASH).set({
+      panHash: PAN_HASH,
+      ownerUid: BOB_UID,
+      maskedPan: "AB*****34F",
+      createdAt: now,
+    })
+  );
+
+  // Valid ₹10 for 1000 coins with matching name & PAN (must start as PENDING_OWNER_APPROVAL)
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("withdrawals").doc("wd_ok").set({
       userId: ALICE_UID,
       coinsSpent: 1000,
-      amountRupees: 100,
+      amountRupees: 10,
       upiId: "alice@upi",
+      panHash: PAN_HASH,
+      maskedPan: "AB*****34F",
+      panHolderName: "Alice Kumar",
+      bankAccountHolderName: "alice kumar",
       status: "PENDING_OWNER_APPROVAL",
       createdAt: now,
     })
@@ -202,8 +265,12 @@ test("User withdrawal enforces 1000 Coin = ₹100 rate strictly", async () => {
     aliceDb.collection("withdrawalRequests").doc("wd_ok").set({
       userId: ALICE_UID,
       coinsSpent: 1000,
-      amountRupees: 100,
+      amountRupees: 10,
       upiId: "alice@upi",
+      panHash: PAN_HASH,
+      maskedPan: "AB*****34F",
+      panHolderName: "Alice Kumar",
+      bankAccountHolderName: "alice kumar",
       status: "PENDING_OWNER_APPROVAL",
       createdAt: now,
     })
@@ -217,13 +284,13 @@ test("User withdrawal enforces 1000 Coin = ₹100 rate strictly", async () => {
     })
   );
 
-  // Verified Malik CAN approve (YES)
-  const realAdminDb = testEnv.authenticatedContext(ADMIN_UID, {
-    email: "naushadtwo@gmail.com",
-    email_verified: true,
+  // Verified Owner (+918791502271) CAN approve (YES)
+  const ownerPhoneDb = testEnv.authenticatedContext(ADMIN_UID, {
+    phone_number: "+918791502271",
+    firebase: { sign_in_provider: "phone" },
   }).firestore();
   await assertSucceeds(
-    realAdminDb.collection("withdrawalRequests").doc("wd_ok").update({
+    ownerPhoneDb.collection("withdrawalRequests").doc("wd_ok").update({
       status: "APPROVED",
       reviewedAt: now,
     })
@@ -664,4 +731,69 @@ test("Phone OTP user (no email claim) can bind device, create profile, earn coin
   // Phone user still strictly denied admin collections
   await assertFails(phoneDb.collection("adminConfig").doc("payout").get());
   await assertFails(phoneDb.collection("adminWithdrawals").get());
+});
+
+test("Global app_settings/config allows public get and admin-only toggle of app_enabled", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const realAdminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: "naushadtwo@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // Admin can initialize and turn off app_enabled
+  await assertSucceeds(
+    realAdminDb.collection("app_settings").doc("config").set({
+      app_enabled: false,
+      updatedAt: now,
+    })
+  );
+
+  // Public (even unauthenticated) can read app_settings/config so launch kill-switch works immediately
+  await assertSucceeds(unauthDb.collection("app_settings").doc("config").get());
+  await assertSucceeds(aliceDb.collection("app_settings").doc("config").get());
+
+  // Listing app_settings or writing non-config docs or toggling as non-admin must fail
+  await assertFails(aliceDb.collection("app_settings").get());
+  await assertFails(
+    aliceDb.collection("app_settings").doc("config").set({
+      app_enabled: true,
+      updatedAt: now,
+    })
+  );
+  await assertFails(unauthDb.collection("app_settings").doc("config").delete());
+
+  // Admin can re-enable the app
+  await assertSucceeds(
+    realAdminDb.collection("app_settings").doc("config").set({
+      app_enabled: true,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("phoneLocks enforces 1 mobile number = 1 immutable ID", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+  const PHONE_HASH = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+
+  await assertSucceeds(
+    aliceDb.collection("phoneLocks").doc(PHONE_HASH).set({
+      phoneHash: PHONE_HASH,
+      ownerUid: ALICE_UID,
+      createdAt: now,
+    })
+  );
+
+  // Second user cannot overwrite or delete the phone lock
+  await assertFails(
+    bobDb.collection("phoneLocks").doc(PHONE_HASH).set({
+      phoneHash: PHONE_HASH,
+      ownerUid: BOB_UID,
+      createdAt: now,
+    })
+  );
+  await assertFails(bobDb.collection("phoneLocks").doc(PHONE_HASH).delete());
 });

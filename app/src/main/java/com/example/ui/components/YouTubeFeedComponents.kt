@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -89,7 +90,6 @@ fun YouTubeVideoCard(
     onCommentClick: () -> Unit,
     onShareToPlatform: (SocialPlatform) -> Unit = { _ -> onShareClick() },
     bannerAdUnitId: String = AdMobConfig.DEFAULT_BANNER_AD_ID,
-    onBannerAdClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val channelInitial = video.artistOrHero.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "V"
@@ -280,7 +280,7 @@ fun YouTubeVideoCard(
 
             HorizontalDivider(color = Color(0xFF262626))
 
-            // Explicit 30% Customer Earning Notice below every video
+            // Customer Coin Reward Notice below every video
             Surface(
                 color = Color(0xFF0D2818),
                 shape = RoundedCornerShape(10.dp),
@@ -288,7 +288,7 @@ fun YouTubeVideoCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp, vertical = 8.dp)
-                    .testTag("video_30_percent_strip_${video.id}"),
+                    .testTag("video_reward_strip_${video.id}"),
             ) {
                 Column(
                     modifier = Modifier
@@ -303,9 +303,9 @@ fun YouTubeVideoCard(
                     )
                     Text(
                         text = if (video.isWatched) {
-                            "Is Video ki kamai ka 30% (+${video.rewardCoins} Coin) aapke Wallet me jud chuka hai ✓"
+                            "Is Video par +${video.rewardCoins} Coin aapke Wallet me jud chuka hai ✓"
                         } else {
-                            "Is Video ki kamai ka 30% tumko milega (+${video.rewardCoins} Coin = ₹${video.rewardRupees})"
+                            "Is Video ko dekhne par +${video.rewardCoins} Coin milenge"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = Color.White,
@@ -439,10 +439,9 @@ fun YouTubeVideoCard(
                     )
                 }
 
-                // Always-visible small Google AdMob Banner Ad right below the video
+                // Real Google AdMob Banner AdView right below the video
                 AdMobBannerAdBar(
                     bannerAdUnitId = bannerAdUnitId,
-                    onBannerClick = onBannerAdClick,
                 )
             }
         }
@@ -485,14 +484,14 @@ private fun VideoPlatformShareButton(
 }
 
 /**
- * Inline Ad Video card shown automatically after every 3rd video in the YouTube-style feed.
- * Displays ONLY a real Company Ad if active, otherwise an honest "Contact Karo" Ad slot.
+ * Inline Ad card shown automatically after every 3rd video in the YouTube-style feed.
+ * Shows an active Company Ad OR triggers a real Google AdMob RewardedAd for coins.
  */
 @Composable
 fun InlineFeedAdCard(
     activeAd: RealCompanyAd?,
-    interstitialAdId: String = AdMobConfig.DEFAULT_INTERSTITIAL_AD_ID,
     onWatchAd: () -> Unit,
+    onWatchRewardedAd: () -> Unit = onWatchAd,
     onContactForAd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -520,14 +519,14 @@ fun InlineFeedAdCard(
                     shape = RoundedCornerShape(6.dp),
                 ) {
                     Text(
-                        text = if (activeAd != null) stringResource(R.string.inline_ad_badge) else stringResource(R.string.ad_sponsored_by_google),
+                        text = if (activeAd != null) stringResource(R.string.inline_ad_badge) else "REWARDED VIDEO AD",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = Color.Black,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 }
                 Text(
-                    text = "1 Ad = ${activeAd?.rewardCoinsPerView ?: 30} Coin (30%)",
+                    text = "Poora Ad = +${activeAd?.rewardCoinsPerView ?: com.example.model.RewardsUiState.AD_WATCH_REWARD_COINS} Coin",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                     color = Color(0xFF86EFAC),
                 )
@@ -553,12 +552,12 @@ fun InlineFeedAdCard(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = activeAd?.companyName ?: stringResource(R.string.ad_sponsored_by_google),
+                        text = activeAd?.companyName ?: "Rewarded Video Ad Dekho",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = Color.White,
                     )
                     Text(
-                        text = activeAd?.tagline ?: "Interstitial Ad ID: ${interstitialAdId.ifBlank { AdMobConfig.DEFAULT_INTERSTITIAL_AD_ID }}",
+                        text = activeAd?.tagline ?: "Poora ad dekhne par hi +${com.example.model.RewardsUiState.AD_WATCH_REWARD_COINS} Coins milenge (beech me band karne par nahi)",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF93C5FD),
                     )
@@ -576,10 +575,10 @@ fun InlineFeedAdCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Button(
-                    onClick = onWatchAd,
+                    onClick = if (activeAd != null) onWatchAd else onWatchRewardedAd,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("inline_watch_ad_button"),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -588,9 +587,14 @@ fun InlineFeedAdCard(
                     ),
                 ) {
                     Text(
-                        text = "Ad Dekho (+${activeAd?.rewardCoinsPerView ?: 30} Coin)",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        maxLines = 1,
+                        text = if (activeAd != null) {
+                            "Ad Dekho (+${activeAd.rewardCoinsPerView} Coin)"
+                        } else {
+                            com.example.model.RewardsUiState.REWARDED_AD_BUTTON_LABEL
+                        },
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
                     )
                 }
                 OutlinedButton(

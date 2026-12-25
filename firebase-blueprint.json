@@ -60,19 +60,46 @@
       },
       "required": ["userId", "title", "subtitle", "amountCoins", "amountRupees", "txType", "createdAt"]
     },
+    "PhoneLock": {
+      "title": "PhoneLock",
+      "description": "Maps SHA-256 hashed E.164 phone number to a single Firebase Auth UID so one mobile number creates only one ID.",
+      "type": "object",
+      "properties": {
+        "phoneHash": { "type": "string", "description": "SHA-256 hash matching document ID" },
+        "ownerUid": { "type": "string", "description": "Single UID bound to this mobile number" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["phoneHash", "ownerUid", "createdAt"]
+    },
+    "PanRegistry": {
+      "title": "PanRegistry",
+      "description": "Global 1-PAN-1-ID lock mapping SHA-256 hashed PAN card number to one owner UID.",
+      "type": "object",
+      "properties": {
+        "panHash": { "type": "string", "description": "SHA-256 hash of uppercase PAN matching document ID" },
+        "ownerUid": { "type": "string", "description": "Single UID allowed to withdraw using this PAN" },
+        "maskedPan": { "type": "string", "description": "Masked 10-character PAN for owner review (never raw Aadhaar)" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["panHash", "ownerUid", "maskedPan", "createdAt"]
+    },
     "UserWithdrawal": {
       "title": "UserWithdrawal",
-      "description": "User UPI withdrawal request (1000 Coin = ₹100).",
+      "description": "User UPI withdrawal request (1000 Coin = ₹100) with unique PAN, matching holder names, and mandatory Owner approval (NO Aadhaar).",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
         "coinsSpent": { "type": "integer", "description": "Coins redeemed (must be >= 1000)" },
         "amountRupees": { "type": "integer", "description": "Rupee payout (100 per 1000 coins)" },
         "upiId": { "type": "string", "description": "User UPI ID" },
-        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "panHash": { "type": "string", "description": "64-char SHA-256 hash of PAN" },
+        "maskedPan": { "type": "string", "description": "10-char masked PAN (e.g. AB*****34F)" },
+        "panHolderName": { "type": "string", "description": "Holder name printed on PAN card" },
+        "bankAccountHolderName": { "type": "string", "description": "Holder name on Bank/UPI account (must match panHolderName)" },
+        "status": { "type": "string", "enum": ["PENDING_OWNER_APPROVAL", "APPROVED", "REJECTED"] },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
       },
-      "required": ["userId", "coinsSpent", "amountRupees", "upiId", "status", "createdAt"]
+      "required": ["userId", "coinsSpent", "amountRupees", "upiId", "panHash", "maskedPan", "panHolderName", "bankAccountHolderName", "status", "createdAt"]
     },
     "AdminConfig": {
       "title": "AdminConfig",
@@ -106,7 +133,7 @@
         "ownerUid": { "type": "string" },
         "amountRupees": { "type": "integer" },
         "destination": { "type": "string" },
-        "status": { "type": "string", "enum": ["PENDING_24H", "COMPLETED"] },
+        "status": { "type": "string", "enum": ["PENDING_MANUAL", "PENDING_24H", "COMPLETED"] },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
       },
       "required": ["ownerUid", "amountRupees", "destination", "status", "createdAt"]
@@ -139,6 +166,16 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["submitterUid", "companyName", "contactNumber", "planLabel", "tagline", "status", "createdAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global owner kill switch stored at app_settings/config controlling whether the app is enabled for all users.",
+      "type": "object",
+      "properties": {
+        "app_enabled": { "type": "boolean", "description": "True when the app is enabled for all users; false disables the entire app globally" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["app_enabled", "updatedAt"]
     }
   },
   "firestore": {
@@ -149,6 +186,14 @@
     "/deviceLocks/{deviceHash}": {
       "schema": { "$ref": "#/entities/DeviceLock" },
       "description": "One-account-per-phone hardware binding"
+    },
+    "/phoneLocks/{phoneHash}": {
+      "schema": { "$ref": "#/entities/PhoneLock" },
+      "description": "Strict 1 mobile number = 1 ID binding"
+    },
+    "/panRegistry/{panHash}": {
+      "schema": { "$ref": "#/entities/PanRegistry" },
+      "description": "Global 1-PAN-1-ID registry preventing duplicate PAN withdrawals"
     },
     "/users/{userId}/watchedVideos/{videoId}": {
       "schema": { "$ref": "#/entities/WatchedVideo" },
@@ -177,6 +222,10 @@
     "/adSubmissions/{submissionId}": {
       "schema": { "$ref": "#/entities/AdSubmission" },
       "description": "Company ad submissions with UTR verification for Malik approval"
+    },
+    "/app_settings/{docId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Global app_enabled kill switch document (config)"
     }
   }
 }

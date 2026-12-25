@@ -82,7 +82,7 @@ object PromoMediaGenerator {
             append("Abhi Download Karo!\n")
             append("$DOWNLOAD_CTA: $appLink\n")
             append("REAL APP HAI, 100% REAL LOG DEKHTE HAIN\n")
-            append("WhatsApp Contact: ${ShareAndInstallHelper.OWNER_CONTACT_NUMBER}")
+            append("App ke andar se Video/Ad lagwane ke liye sampark karein!")
         }
     }
 
@@ -555,13 +555,13 @@ object PromoMediaGenerator {
                 canvas.drawText("Video Dekho,", width / 2f, 434f * scale, titlePaint)
                 canvas.drawText("Ad Dekho,", width / 2f, 488f * scale, titlePaint)
                 canvas.drawText("Roz Paisa Kamao!", width / 2f, 542f * scale, Paint(titlePaint).apply { color = Color.parseColor("#86EFAC") })
-                canvas.drawText("70% Malik • 30% Viewer Coin", width / 2f, 598f * scale, subPaint)
+                canvas.drawText("Video Dekho • +30 Coins Pao", width / 2f, 598f * scale, subPaint)
             }
 
             else -> {
                 canvas.drawText("Abhi Download", width / 2f, 448f * scale, titlePaint)
                 canvas.drawText("Karo!", width / 2f, 502f * scale, Paint(titlePaint).apply { color = Color.parseColor("#FBBF24") })
-                canvas.drawText("500 Coin Bonus Offer!", width / 2f, 562f * scale, subPaint)
+                canvas.drawText("Share +5 • Dost +50 Coin!", width / 2f, 562f * scale, subPaint)
             }
         }
 
@@ -580,9 +580,9 @@ object PromoMediaGenerator {
             },
         )
 
-        // Contact + link
+        // Promo caption + link
         canvas.drawText(
-            "WhatsApp: ${ShareAndInstallHelper.OWNER_CONTACT_NUMBER}",
+            "Unlimited Ad • Har Ad Par 20 Coin",
             width / 2f,
             790f * scale,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -717,7 +717,7 @@ object PromoMediaGenerator {
             "• Gaane, Natak, Comedy Real Videos",
             "• App Share Karne Pe +5 Coin",
             "• Dost Video Dekhe To +50 Coin",
-            "• Sabse Zyada Jodne Pe 500 Coin Bonus!",
+            "• Link Se Dost Video Dekhe To +50 Coin!",
         )
         var y = 928f * scale
         val bulletPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -744,9 +744,9 @@ object PromoMediaGenerator {
             },
         )
 
-        // Footer contact & link
+        // Footer info & link
         canvas.drawText(
-            "Malik WhatsApp: ${ShareAndInstallHelper.OWNER_CONTACT_NUMBER}",
+            "Unlimited Ad • Har Ad Par 20 Coin",
             width / 2f,
             1595f * scale,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
