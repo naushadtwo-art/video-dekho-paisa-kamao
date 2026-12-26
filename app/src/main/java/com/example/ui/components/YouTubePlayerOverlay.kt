@@ -21,8 +21,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -36,6 +36,9 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -56,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -73,10 +77,11 @@ import kotlinx.coroutines.delay
 
 /**
  * Full-screen in-app player powered strictly by the official YouTube IFrame Player API.
+ * - Sends explicit HTTPS origin + strict-origin-when-cross-origin referrer policy to fix Error 153.
  * - Blocks navigation to external YouTube app.
- * - Counts active playback seconds (`YT.PlayerState.PLAYING`) and awards coins in real time.
- * - Displays coins ONLY (no rupee conversion).
- * - Shows related videos list below the player to switch seamlessly inside the app.
+ * - Displays real YouTube/WebView error codes (e.g., 101, 150, 153) when a video fails.
+ * - Automatically skips to the next unfailed related video so users never get stuck.
+ * - Counts active playback seconds (`YT.PlayerState.PLAYING`) and awards coins only (no rupee text).
  */
 @Composable
 fun YouTubePlayerOverlay(
@@ -92,13 +97,27 @@ fun YouTubePlayerOverlay(
     var watchedSeconds by remember(video.videoId) { mutableIntStateOf(0) }
     var creditedCoins by remember(video.videoId) { mutableIntStateOf(0) }
     var isPlaying by remember(video.videoId) { mutableStateOf(false) }
-    var hasEmbedError by remember(video.videoId) { mutableStateOf(false) }
+    var playerErrorCode by remember(video.videoId) { mutableStateOf<Int?>(null) }
+    var autoSkipSecondsLeft by remember(video.videoId) { mutableIntStateOf(0) }
+    val relatedListKey = remember(relatedVideos) { relatedVideos.map { it.videoId } }
+    var failedVideoIds by remember(relatedListKey) { mutableStateOf<Set<String>>(emptySet()) }
 
     val latestVideo by rememberUpdatedState(video)
     val latestWatchedSeconds by rememberUpdatedState(watchedSeconds)
     val latestCreditedCoins by rememberUpdatedState(creditedCoins)
     val latestOnAwardStep by rememberUpdatedState(onAwardWatchCoinStep)
     val latestOnSessionFinished by rememberUpdatedState(onSessionFinished)
+    val latestOnSelectVideo by rememberUpdatedState(onSelectVideo)
+
+    val hasEmbedError = playerErrorCode != null || !YouTubeSearchRepository.isValidYouTubeVideoId(video.videoId)
+
+    val nextPlayableVideo = remember(video.videoId, relatedVideos, failedVideoIds) {
+        findNextPlayableVideo(
+            currentVideoId = video.videoId,
+            relatedVideos = relatedVideos,
+            failedVideoIds = failedVideoIds + video.videoId,
+        )
+    }
 
     // Save session history cleanly when leaving or switching videos.
     DisposableEffect(video.videoId) {
@@ -122,6 +141,24 @@ fun YouTubePlayerOverlay(
                 latestOnAwardStep(latestVideo, delta)
             }
         }
+    }
+
+    // Automatically move to the next video when the current one fails (after a short 2s pause showing the code).
+    LaunchedEffect(video.videoId, hasEmbedError, nextPlayableVideo?.videoId) {
+        if (!hasEmbedError) {
+            autoSkipSecondsLeft = 0
+            return@LaunchedEffect
+        }
+        val target = nextPlayableVideo ?: run {
+            autoSkipSecondsLeft = 0
+            return@LaunchedEffect
+        }
+        autoSkipSecondsLeft = AUTO_SKIP_DELAY_SECONDS
+        while (autoSkipSecondsLeft > 0) {
+            delay(1_000L)
+            autoSkipSecondsLeft -= 1
+        }
+        latestOnSelectVideo(target)
     }
 
     BackHandler(onBack = onClose)
@@ -207,12 +244,14 @@ fun YouTubePlayerOverlay(
                 .background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
-            if (hasEmbedError || !YouTubeSearchRepository.isValidYouTubeVideoId(video.videoId)) {
+            if (hasEmbedError) {
+                val effectiveCode = playerErrorCode ?: 2
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color(0xFF1A1414))
-                        .padding(20.dp),
+                        .padding(horizontal = 18.dp, vertical = 12.dp)
+                        .testTag("yt_player_error_card"),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -220,15 +259,60 @@ fun YouTubePlayerOverlay(
                         imageVector = Icons.Rounded.ErrorOutline,
                         contentDescription = null,
                         tint = Color(0xFFFCA5A5),
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(30.dp),
                     )
                     Text(
-                        text = stringResource(R.string.yt_player_embed_error),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        text = formatYouTubePlayerError(effectiveCode),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                         color = Color.White,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 8.dp),
+                        modifier = Modifier
+                            .padding(top = 6.dp)
+                            .testTag("yt_player_error_code"),
                     )
+                    if (nextPlayableVideo != null) {
+                        Text(
+                            text = if (autoSkipSecondsLeft > 0) {
+                                "${autoSkipSecondsLeft}s me agla video chal raha hai…"
+                            } else {
+                                "Agla video chal raha hai…"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = GoldHighlight,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                        Button(
+                            onClick = { onSelectVideo(nextPlayableVideo) },
+                            modifier = Modifier
+                                .padding(top = 8.dp)
+                                .testTag("yt_player_next_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = GoldBright,
+                                contentColor = Color.Black,
+                            ),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SkipNext,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Agla Video Chalao",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Is list me koi aur playable video nahi mila. Doosra video search karein.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFD1D5DB),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
                 }
             } else {
                 key(video.videoId) {
@@ -238,9 +322,10 @@ fun YouTubePlayerOverlay(
                             // Official YT.PlayerState.PLAYING == 1
                             isPlaying = (playerState == 1)
                         },
-                        onError = {
+                        onError = { code ->
                             isPlaying = false
-                            hasEmbedError = true
+                            failedVideoIds = failedVideoIds + video.videoId
+                            playerErrorCode = code
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -358,7 +443,11 @@ fun YouTubePlayerOverlay(
                 items(filteredRelated, key = { "rel_${it.videoId}" }) { item ->
                     YouTubeCompactRelatedCard(
                         video = item,
-                        onClick = { onSelectVideo(item) },
+                        onClick = {
+                            // Allow manual retry even if a video previously errored.
+                            failedVideoIds = failedVideoIds - item.videoId
+                            onSelectVideo(item)
+                        },
                     )
                 }
             }
@@ -366,20 +455,53 @@ fun YouTubePlayerOverlay(
     }
 }
 
+private const val AUTO_SKIP_DELAY_SECONDS = 2
+
+internal fun formatYouTubePlayerError(code: Int): String = when (code) {
+    2 -> "Error 2: Galat video ID — ye video nahi chal sakta."
+    5 -> "Error 5: Video player load nahi ho paya."
+    100 -> "Error 100: Ye video delete ho gaya hai ya private hai."
+    101, 150 -> "Error $code: Video malik ne app me play (embed) band rakha hai."
+    152, 153 -> "Error $code: YouTube player origin/config error."
+    in Int.MIN_VALUE..-1 -> "Error $code: Network ya player page load nahi hua."
+    else -> "Error $code: Ye video app ke andar nahi chal sakta."
+}
+
+internal fun findNextPlayableVideo(
+    currentVideoId: String,
+    relatedVideos: List<YouTubeVideoResult>,
+    failedVideoIds: Set<String>,
+): YouTubeVideoResult? {
+    if (relatedVideos.isEmpty()) return null
+    val currentIndex = relatedVideos.indexOfFirst { it.videoId == currentVideoId }
+    val ordered = if (currentIndex >= 0) {
+        relatedVideos.drop(currentIndex + 1) + relatedVideos.take(currentIndex)
+    } else {
+        relatedVideos
+    }
+    return ordered.firstOrNull { it.videoId != currentVideoId && it.videoId !in failedVideoIds }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun OfficialYouTubeIFrameWebView(
     videoId: String,
     onStateChanged: (Int) -> Unit,
-    onError: () -> Unit,
+    onError: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val latestOnStateChanged by rememberUpdatedState(onStateChanged)
     val latestOnError by rememberUpdatedState(onError)
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
-    val iframeHtml = remember(videoId) { buildOfficialYouTubeIFrameHtml(videoId) }
+    val appOriginHost = remember(context.packageName) { "${context.packageName}.app".lowercase() }
+    val appOriginUrl = remember(appOriginHost) { "https://$appOriginHost" }
+    val allowedHosts = remember(appOriginHost) { ALLOWED_YOUTUBE_EMBED_HOSTS + appOriginHost }
+    val iframeHtml = remember(videoId, appOriginUrl) {
+        buildOfficialYouTubeIFrameHtml(videoId = videoId, originUrl = appOriginUrl)
+    }
 
     DisposableEffect(videoId) {
         onDispose {
@@ -395,8 +517,8 @@ private fun OfficialYouTubeIFrameWebView(
 
     AndroidView(
         modifier = modifier.testTag("official_youtube_webview"),
-        factory = { context ->
-            WebView(context).apply {
+        factory = { viewContext ->
+            WebView(viewContext).apply {
                 setBackgroundColor(android.graphics.Color.BLACK)
                 settings.apply {
                     javaScriptEnabled = true
@@ -414,7 +536,7 @@ private fun OfficialYouTubeIFrameWebView(
                     ): Boolean {
                         val host = request?.url?.host?.lowercase().orEmpty()
                         // Strictly keep playback inside the app — block opening external YouTube app.
-                        return host !in ALLOWED_YOUTUBE_EMBED_HOSTS
+                        return host !in allowedHosts
                     }
 
                     override fun onReceivedError(
@@ -423,7 +545,8 @@ private fun OfficialYouTubeIFrameWebView(
                         error: android.webkit.WebResourceError?,
                     ) {
                         if (request?.isForMainFrame == true) {
-                            mainHandler.post { latestOnError() }
+                            val code = error?.errorCode ?: -1
+                            mainHandler.post { latestOnError(code) }
                         }
                     }
                 }
@@ -437,14 +560,14 @@ private fun OfficialYouTubeIFrameWebView(
                         @JavascriptInterface
                         fun onPlayerError(code: Int) {
                             if (code != 0) {
-                                mainHandler.post { latestOnError() }
+                                mainHandler.post { latestOnError(code) }
                             }
                         }
                     },
                     "AndroidPlayer",
                 )
                 loadDataWithBaseURL(
-                    "https://www.youtube.com",
+                    "$appOriginUrl/",
                     iframeHtml,
                     "text/html",
                     "UTF-8",
@@ -466,50 +589,59 @@ private val ALLOWED_YOUTUBE_EMBED_HOSTS = setOf(
     "youtube-nocookie.com",
 )
 
-internal fun buildOfficialYouTubeIFrameHtml(videoId: String): String {
+internal fun buildOfficialYouTubeIFrameHtml(
+    videoId: String,
+    originUrl: String = "https://com.aistudio.videodekhopaisakamao.kxmpqr.app",
+): String {
     val safeVideoId = videoId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
+    val safeOrigin = originUrl.trimEnd('/')
+    val encodedOrigin = java.net.URLEncoder.encode(safeOrigin, "UTF-8")
+    val embedSrc =
+        "https://www.youtube.com/embed/$safeVideoId?enablejsapi=1&playsinline=1&rel=0&modestbranding=1&autoplay=1&fs=1&origin=$encodedOrigin"
     return """
         <!DOCTYPE html>
         <html>
         <head>
           <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+          <meta name="referrer" content="strict-origin-when-cross-origin">
           <style>
             html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000000; overflow: hidden; }
             #player { width: 100%; height: 100%; border: 0; }
           </style>
         </head>
         <body>
-          <div id="player"></div>
+          <iframe
+            id="player"
+            src="$embedSrc"
+            referrerpolicy="strict-origin-when-cross-origin"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allowfullscreen
+            frameborder="0">
+          </iframe>
           <script src="https://www.youtube.com/iframe_api"></script>
           <script>
             var player;
             function onYouTubeIframeAPIReady() {
-              player = new YT.Player('player', {
-                height: '100%',
-                width: '100%',
-                host: 'https://www.youtube-nocookie.com',
-                videoId: '$safeVideoId',
-                playerVars: {
-                  'playsinline': 1,
-                  'rel': 0,
-                  'modestbranding': 1,
-                  'autoplay': 1,
-                  'fs': 1,
-                  'origin': 'https://www.youtube.com'
-                },
-                events: {
-                  'onStateChange': function(event) {
-                    if (window.AndroidPlayer && window.AndroidPlayer.onStateChange) {
-                      window.AndroidPlayer.onStateChange(event.data);
-                    }
-                  },
-                  'onError': function(event) {
-                    if (window.AndroidPlayer && window.AndroidPlayer.onPlayerError) {
-                      window.AndroidPlayer.onPlayerError(event.data);
+              try {
+                player = new YT.Player('player', {
+                  events: {
+                    'onStateChange': function(event) {
+                      if (window.AndroidPlayer && window.AndroidPlayer.onStateChange) {
+                        window.AndroidPlayer.onStateChange(event.data);
+                      }
+                    },
+                    'onError': function(event) {
+                      if (window.AndroidPlayer && window.AndroidPlayer.onPlayerError) {
+                        window.AndroidPlayer.onPlayerError(event.data);
+                      }
                     }
                   }
+                });
+              } catch (e) {
+                if (window.AndroidPlayer && window.AndroidPlayer.onPlayerError) {
+                  window.AndroidPlayer.onPlayerError(5);
                 }
-              });
+              }
             }
           </script>
         </body>

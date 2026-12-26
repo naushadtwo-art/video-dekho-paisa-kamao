@@ -60,6 +60,8 @@ class YouTubeSearchRepository(
 
         val url = parsedBaseUrl.newBuilder()
             .addQueryParameter("q", cleanQuery)
+            .addQueryParameter("type", "video")
+            .addQueryParameter("videoEmbeddable", "true")
             .addQueryParameter("maxResults", maxResults.coerceIn(1, 25).toString())
             .build()
 

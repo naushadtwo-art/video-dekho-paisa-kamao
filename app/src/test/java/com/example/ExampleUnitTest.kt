@@ -100,4 +100,30 @@ class ExampleUnitTest {
     assertEquals(3, com.example.model.YouTubeWatchCoinPolicy.coinsEarnedForSeconds(35))
     assertEquals("02:05", com.example.model.YouTubeWatchCoinPolicy.formatDuration(125))
   }
+
+  @Test
+  fun youtubePlayer_errorCodesAutoSkip_andIframeOrigin_behaveCorrectly() {
+    assertTrue(com.example.ui.components.formatYouTubePlayerError(101).contains("101"))
+    assertTrue(com.example.ui.components.formatYouTubePlayerError(150).contains("150"))
+    assertTrue(com.example.ui.components.formatYouTubePlayerError(153).contains("153"))
+    assertTrue(com.example.ui.components.formatYouTubePlayerError(-2).contains("-2"))
+
+    val v1 = com.example.model.YouTubeVideoResult("vid_111111", "One", "Ch", "https://i.ytimg.com/vi/vid_111111/hqdefault.jpg")
+    val v2 = com.example.model.YouTubeVideoResult("vid_222222", "Two", "Ch", "https://i.ytimg.com/vi/vid_222222/hqdefault.jpg")
+    val v3 = com.example.model.YouTubeVideoResult("vid_333333", "Three", "Ch", "https://i.ytimg.com/vi/vid_333333/hqdefault.jpg")
+    val list = listOf(v1, v2, v3)
+
+    assertEquals(v2, com.example.ui.components.findNextPlayableVideo("vid_111111", list, setOf("vid_111111")))
+    assertEquals(v3, com.example.ui.components.findNextPlayableVideo("vid_111111", list, setOf("vid_111111", "vid_222222")))
+    assertNull(com.example.ui.components.findNextPlayableVideo("vid_111111", list, setOf("vid_111111", "vid_222222", "vid_333333")))
+
+    val html = com.example.ui.components.buildOfficialYouTubeIFrameHtml(
+      videoId = "dQw4w9WgXcQ",
+      originUrl = "https://com.aistudio.videodekhopaisakamao.kxmpqr.app",
+    )
+    assertTrue(html.contains("referrerpolicy=\"strict-origin-when-cross-origin\""))
+    assertTrue(html.contains("<meta name=\"referrer\" content=\"strict-origin-when-cross-origin\">"))
+    assertTrue(html.contains("https://www.youtube.com/embed/dQw4w9WgXcQ"))
+    assertTrue(html.contains("origin=https%3A%2F%2Fcom.aistudio.videodekhopaisakamao.kxmpqr.app"))
+  }
 }
