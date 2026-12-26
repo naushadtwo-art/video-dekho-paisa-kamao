@@ -145,7 +145,7 @@ fun onGoogleSignInClicked(
     onAuthCancelled: () -> Unit = {},
 ) {
     if (!ensureFirebaseReady(context)) {
-        onAuthError("Firebase tayyar nahi hai — sahi google-services.json ke sath build karein.")
+        onAuthError("Verified Account login abhi tayyar nahi hai — sahi app config ke sath build karein.")
         return
     }
     val activity = context.findActivity() ?: run {

@@ -909,11 +909,11 @@ fun CompanyAdScreen(
                                                 utrNumber = cleanUtr,
                                             )
                                             submittedBanner = if (ok) {
-                                                "Tumhara Ad Malik ke paas Approval ke liye gaya hai (UTR: $cleanUtr)"
+                                                "Tumhara Ad Owner ke paas Approval ke liye gaya hai (UTR: $cleanUtr)"
                                             } else {
-                                                "Tumhara Ad Malik ke paas Approval ke liye gaya hai (UTR: $cleanUtr)"
+                                                "Tumhara Ad Owner ke paas Approval ke liye gaya hai (UTR: $cleanUtr)"
                                             }
-                                            onShowMessage("Tumhara Ad Malik ke paas Approval ke liye gaya hai")
+                                            onShowMessage("Tumhara Ad Owner ke paas Approval ke liye gaya hai")
                                         }
                                     }
                                 },

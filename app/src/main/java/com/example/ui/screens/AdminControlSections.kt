@@ -604,7 +604,7 @@ fun ManageUsersControlCard(
 
             if (users.isEmpty()) {
                 Text(
-                    text = "Abhi koi signed-in user record nahi mila (Verified Malik login se list dikhegi).",
+                    text = "Abhi koi signed-in user record nahi mila (Verified Owner login se list dikhegi).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -37,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,7 +73,7 @@ import com.example.ui.theme.GoldHighlight
 fun AuthGateScreen(
     onAuthSuccess: () -> Unit,
     onDismiss: () -> Unit,
-    onOpenSettings: () -> Unit = {},
+    onSkipForNow: () -> Unit = {},
     allowDismiss: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -102,21 +103,6 @@ fun AuthGateScreen(
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .testTag("auth_gate_screen"),
     ) {
-        IconButton(
-            onClick = onOpenSettings,
-            modifier = Modifier
-                .align(if (allowDismiss) Alignment.TopStart else Alignment.TopEnd)
-                .padding(12.dp)
-                .testTag("auth_settings_button"),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Settings,
-                contentDescription = stringResource(R.string.cd_settings),
-                tint = Color(0xFFD1D5DB),
-                modifier = Modifier.size(22.dp),
-            )
-        }
-
         if (allowDismiss) {
             IconButton(
                 onClick = onDismiss,
@@ -199,7 +185,7 @@ fun AuthGateScreen(
                         .testTag("firebase_missing_warning"),
                 ) {
                     Text(
-                        text = "Firebase config (app/google-services.json) missing hai — Google Login ke liye sahi google-services.json ke sath APK build karein.",
+                        text = "Verified Account login config missing hai — sahi app config ke sath APK build karein.",
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                         color = GoldHighlight,
                         textAlign = TextAlign.Center,
@@ -308,6 +294,18 @@ fun AuthGateScreen(
                 color = Color(0xFFD1D5DB),
                 textAlign = TextAlign.Center,
             )
+
+            TextButton(
+                onClick = if (allowDismiss) onDismiss else onSkipForNow,
+                modifier = Modifier.testTag("auth_skip_watch_videos_button"),
+            ) {
+                Text(
+                    text = stringResource(R.string.auth_skip_watch_videos),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = GoldHighlight,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }

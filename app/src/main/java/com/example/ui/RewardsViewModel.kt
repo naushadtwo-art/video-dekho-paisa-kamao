@@ -15,6 +15,7 @@ import com.example.model.AdminPayoutSettings
 import com.example.model.AdminState
 import com.example.model.AdminWithdrawalRecord
 import com.example.model.DUPLICATE_PAN_ERROR
+import com.example.model.HomeFeedCategory
 import com.example.model.MainTab
 import com.example.model.ManagedUserRecord
 import com.example.model.RewardTransaction
@@ -70,6 +71,17 @@ class RewardsViewModel(
     private var serverBound = false
     private var serverStreamsJob: Job? = null
     private var youtubeSearchJob: Job? = null
+    private var feedLoadJob: Job? = null
+    private var defaultFeedQueryIndex = 0
+    private var liveFeedLoadedOnce = false
+    private val curatedFeedQueries = listOf(
+        HomeFeedCategory.ALL.searchQuery,
+        "hindi comedy show",
+        "new hindi songs",
+        "hindi news live",
+        "cricket highlights",
+        "hindi full movies",
+    )
     private val rewardedClaimLock = Any()
     private var activeRewardedAdToken: String? = null
 
@@ -352,8 +364,8 @@ class RewardsViewModel(
     }
 
     /**
-     * Called after Firebase Auth Google Sign-In. Creates/syncs the user's ID
-     * in Firestore and opens/keeps the user on the Home Screen cleanly.
+     * Called after Verified Account Google Sign-In. Creates/syncs the user's ID
+     * on server and opens/keeps the user on the Home Screen cleanly.
      */
     fun onAuthenticatedSessionStarted() {
         if (serverBound) return
@@ -361,6 +373,7 @@ class RewardsViewModel(
         if (uid.isBlank()) return
         serverBound = true
         storage?.clearDualAccountBlock()
+        loadDefaultFeedIfNeeded()
 
         val repo = serverRepo ?: run {
             _uiState.update {
@@ -421,6 +434,7 @@ class RewardsViewModel(
                         )
                     }
                     observeServerStreams(repo, this)
+                    grantPendingReferralRewardOnLogin(repo, profile.userCoins.toInt())
                 }
                 is DeviceBindResult.Error -> {
                     _uiState.update { state ->
@@ -1011,18 +1025,23 @@ class RewardsViewModel(
             it.copy(
                 youtubeSearchQuery = rawQuery,
                 youtubeSearchState = YouTubeSearchUiState.Loading(rawQuery),
+                loadMoreErrorMessage = null,
             )
         }
         youtubeSearchJob = viewModelScope.launch {
-            when (val response = youtubeSearchRepo.searchVideos(rawQuery)) {
+            when (val response = youtubeSearchRepo.searchVideos(rawQuery, maxResults = YouTubeSearchRepository.DEFAULT_MAX_RESULTS)) {
                 is YouTubeSearchResponse.Success -> {
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { state ->
+                        val mergedFeed = (response.videos + state.youtubeFeedVideos)
+                            .distinctBy { it.videoId }
+                        state.copy(
                             youtubeSearchState = if (response.videos.isEmpty()) {
                                 YouTubeSearchUiState.Empty(rawQuery)
                             } else {
                                 YouTubeSearchUiState.Success(rawQuery, response.videos)
                             },
+                            youtubeFeedVideos = if (response.videos.isNotEmpty()) mergedFeed else state.youtubeFeedVideos,
+                            youtubeNextPageToken = response.nextPageToken,
                         )
                     }
                 }
@@ -1034,6 +1053,169 @@ class RewardsViewModel(
                                 message = response.message,
                                 canRetry = response.canRetry,
                             ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun loadDefaultFeedIfNeeded() {
+        if (liveFeedLoadedOnce || safeCurrentUser() == null) return
+        liveFeedLoadedOnce = true
+        fetchCategoryFeed(_uiState.value.selectedHomeFeedCategory)
+    }
+
+    fun selectHomeFeedCategory(category: HomeFeedCategory) {
+        youtubeSearchJob?.cancel()
+        youtubeSearchJob = null
+        defaultFeedQueryIndex = 0
+        _uiState.update {
+            it.copy(
+                selectedHomeFeedCategory = category,
+                youtubeSearchQuery = "",
+                youtubeSearchState = YouTubeSearchUiState.Idle,
+                youtubeNextPageToken = "",
+                loadMoreErrorMessage = null,
+            )
+        }
+        fetchCategoryFeed(category)
+    }
+
+    fun retryFeedLoad() {
+        val current = _uiState.value
+        val activeSearch = current.youtubeSearchState
+        if (activeSearch is YouTubeSearchUiState.Error && activeSearch.query.isNotBlank()) {
+            searchYouTubeVideos(activeSearch.query)
+            return
+        }
+        if (current.loadMoreErrorMessage != null) {
+            loadMoreFeedVideos(forceRetry = true)
+            return
+        }
+        liveFeedLoadedOnce = true
+        fetchCategoryFeed(current.selectedHomeFeedCategory)
+    }
+
+    private fun fetchCategoryFeed(category: HomeFeedCategory) {
+        if (safeCurrentUser() == null) {
+            _uiState.update {
+                it.copy(
+                    isInitialFeedLoading = false,
+                    feedErrorMessage = "Naye YouTube videos dekhne ke liye pehle Google se login karein.",
+                )
+            }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                isInitialFeedLoading = true,
+                feedErrorMessage = null,
+                loadMoreErrorMessage = null,
+            )
+        }
+        feedLoadJob?.cancel()
+        feedLoadJob = viewModelScope.launch {
+            when (
+                val response = youtubeSearchRepo.searchVideos(
+                    query = category.searchQuery,
+                    maxResults = YouTubeSearchRepository.DEFAULT_MAX_RESULTS,
+                )
+            ) {
+                is YouTubeSearchResponse.Success -> {
+                    _uiState.update { state ->
+                        val nextVideos = if (response.videos.isNotEmpty()) {
+                            response.videos.distinctBy { it.videoId }
+                        } else {
+                            state.youtubeFeedVideos
+                        }
+                        state.copy(
+                            youtubeFeedVideos = nextVideos,
+                            youtubeNextPageToken = response.nextPageToken,
+                            isInitialFeedLoading = false,
+                            feedErrorMessage = if (response.videos.isEmpty()) {
+                                "Abhi is category ke naye videos nahi mile. Dobara koshish karo."
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
+                is YouTubeSearchResponse.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            isInitialFeedLoading = false,
+                            feedErrorMessage = response.message,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun loadMoreFeedVideos(forceRetry: Boolean = false) {
+        val current = _uiState.value
+        if (current.isLoadingMoreFeed || current.isInitialFeedLoading) return
+        if (!forceRetry && current.loadMoreErrorMessage != null) return
+        if (safeCurrentUser() == null) return
+
+        val activeSearch = current.youtubeSearchState
+        val pageToken = current.youtubeNextPageToken
+        val isSearchPagination = activeSearch is YouTubeSearchUiState.Success
+
+        if (isSearchPagination && pageToken.isBlank()) {
+            return
+        }
+
+        val activeQuery = if (isSearchPagination) {
+            (activeSearch as YouTubeSearchUiState.Success).query
+        } else if (pageToken.isNotBlank()) {
+            if (current.selectedHomeFeedCategory == HomeFeedCategory.ALL && defaultFeedQueryIndex > 0) {
+                curatedFeedQueries[defaultFeedQueryIndex % curatedFeedQueries.size]
+            } else {
+                current.selectedHomeFeedCategory.searchQuery
+            }
+        } else if (current.selectedHomeFeedCategory == HomeFeedCategory.ALL && current.feedErrorMessage == null) {
+            defaultFeedQueryIndex = (defaultFeedQueryIndex + 1) % curatedFeedQueries.size
+            curatedFeedQueries[defaultFeedQueryIndex]
+        } else {
+            return
+        }
+
+        _uiState.update { it.copy(isLoadingMoreFeed = true, loadMoreErrorMessage = null) }
+        feedLoadJob?.cancel()
+        feedLoadJob = viewModelScope.launch {
+            when (
+                val response = youtubeSearchRepo.searchVideos(
+                    query = activeQuery,
+                    maxResults = YouTubeSearchRepository.DEFAULT_MAX_RESULTS,
+                    pageToken = pageToken,
+                )
+            ) {
+                is YouTubeSearchResponse.Success -> {
+                    _uiState.update { state ->
+                        val updatedSearchState = if (state.youtubeSearchState is YouTubeSearchUiState.Success) {
+                            val mergedSearch = (state.youtubeSearchState.videos + response.videos)
+                                .distinctBy { it.videoId }
+                            state.youtubeSearchState.copy(videos = mergedSearch)
+                        } else {
+                            state.youtubeSearchState
+                        }
+                        val mergedFeed = (state.youtubeFeedVideos + response.videos).distinctBy { it.videoId }
+                        state.copy(
+                            youtubeSearchState = updatedSearchState,
+                            youtubeFeedVideos = mergedFeed,
+                            youtubeNextPageToken = response.nextPageToken,
+                            isLoadingMoreFeed = false,
+                            loadMoreErrorMessage = null,
+                        )
+                    }
+                }
+                is YouTubeSearchResponse.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingMoreFeed = false,
+                            loadMoreErrorMessage = response.message,
                         )
                     }
                 }
@@ -1462,7 +1644,7 @@ class RewardsViewModel(
                             if (msg.contains(DUPLICATE_PAN_ERROR, ignoreCase = true)) {
                                 DUPLICATE_PAN_ERROR
                             } else {
-                                "Request server par verify nahi hui ($DUPLICATE_PAN_ERROR ya Firebase rules check karein)"
+                                "Request server par verify nahi hui ($DUPLICATE_PAN_ERROR ya server rules check karein)"
                             }
                         } else {
                             msg.ifBlank { "Withdrawal request fail hui — dobara check karein." }
@@ -1587,13 +1769,13 @@ class RewardsViewModel(
         }
     }
 
-    // ---------------- Admin Only (MERI KAMAI — No Withdrawal Limit!) ----------------
+    // ---------------- Admin Only (OWNER CONTROL — No Withdrawal Limit!) ----------------
 
     fun setupAdminPin(pin: String, phone: String = AdminPayoutSettings.DEFAULT_OWNER_PHONEPE) {
         val cleanPhone = phone.filter { it.isDigit() }.takeLast(10)
         if (cleanPhone != AdminPayoutSettings.DEFAULT_OWNER_PHONEPE) {
             _uiState.update {
-                it.copy(adminState = it.adminState.copy(pinError = "Sirf Malik (${AdminPayoutSettings.DEFAULT_OWNER_PHONEPE}) login kar sakta hai!"))
+                it.copy(adminState = it.adminState.copy(pinError = "Sirf Owner (${AdminPayoutSettings.DEFAULT_OWNER_PHONEPE}) login kar sakta hai!"))
             }
             return
         }
@@ -1612,7 +1794,7 @@ class RewardsViewModel(
                     isUnlocked = true,
                     pinError = null,
                 ),
-                toastMessage = "MALIK KA CONTROL unlocked! Welcome Malik.",
+                toastMessage = "OWNER CONTROL unlocked! Welcome Owner.",
             )
         }
     }
@@ -1621,7 +1803,7 @@ class RewardsViewModel(
         val cleanPhone = phone.filter { it.isDigit() }.takeLast(10)
         if (cleanPhone != AdminPayoutSettings.DEFAULT_OWNER_PHONEPE) {
             _uiState.update {
-                it.copy(adminState = it.adminState.copy(pinError = "Sirf Malik (${AdminPayoutSettings.DEFAULT_OWNER_PHONEPE}) login kar sakta hai!"))
+                it.copy(adminState = it.adminState.copy(pinError = "Sirf Owner (${AdminPayoutSettings.DEFAULT_OWNER_PHONEPE}) login kar sakta hai!"))
             }
             return
         }
@@ -1776,8 +1958,48 @@ class RewardsViewModel(
             if (state.pendingReferrerCode.isNotBlank()) state
             else state.copy(
                 pendingReferrerCode = clean,
-                toastMessage = "Referral code ($clean) jud gaya! Video dekhte hi 50 Coin bonus milega.",
+                toastMessage = "Referral code ($clean) jud gaya! Google Login complete hote hi 50 Coin bonus milega.",
             )
+        }
+    }
+
+    private fun grantPendingReferralRewardOnLogin(repo: ServerRewardsRepository, serverCoins: Int) {
+        val state = _uiState.value
+        val refCode = state.pendingReferrerCode.trim()
+        if (refCode.isBlank() || state.referralRewardClaimedForSelf) return
+        val bonusCoins = RewardsUiState.REFERRAL_VIDEO_REWARD_COINS
+        viewModelScope.launch {
+            val res = repo.recordReferralVideoReward(
+                referrerCode = refCode,
+                deviceHash = deviceHash,
+                currentCoins = serverCoins,
+            )
+            if (res.isSuccess) {
+                storage?.markReferralRewardClaimedForSelf()
+                _uiState.update { current ->
+                    val newCoins = current.userCoins + bonusCoins
+                    val newRefs = current.referralsCompletedCount + 1
+                    val tx = RewardTransaction(
+                        id = UUID.randomUUID().toString(),
+                        title = "Referral Install & Login Bonus",
+                        subtitle = "+$bonusCoins Coins • Dost link se app install karke login kiya",
+                        amountRupees = 0,
+                        amountCoins = bonusCoins,
+                        type = TransactionType.SHARE,
+                    )
+                    val updatedTx = listOf(tx) + current.transactions
+                    storage?.saveUserWallet(newCoins, current.userUpiId)
+                    storage?.saveShareStats(current.shareCount, newRefs)
+                    storage?.saveUserTransactions(updatedTx)
+                    current.copy(
+                        userCoins = newCoins,
+                        referralRewardClaimedForSelf = true,
+                        referralsCompletedCount = newRefs,
+                        transactions = updatedTx,
+                        toastMessage = "Referral bonus: +$bonusCoins Coin mile!",
+                    )
+                }
+            }
         }
     }
 
@@ -1785,36 +2007,13 @@ class RewardsViewModel(
         refreshSecurityCheck()
         val state = _uiState.value
         if (state.isAccountBlocked) return
-        val shareCoins = RewardsUiState.SHARE_REWARD_COINS
-
-        if (safeCurrentUser() != null) {
-            viewModelScope.launch {
-                serverRepo?.claimShareBonus(state.userCoins, shareCoins)
-            }
-        }
 
         _uiState.update { current ->
-            val newCoins = current.userCoins + shareCoins
             val newShareCount = current.shareCount + 1
-            val tx = RewardTransaction(
-                id = UUID.randomUUID().toString(),
-                title = "App Share Bonus ($channelLabel)",
-                subtitle = "+$shareCoins Coins • Dost video dekhe to +50 Coin!",
-                amountRupees = 0,
-                amountCoins = shareCoins,
-                type = TransactionType.SHARE,
-            )
-            storage?.saveUserWallet(newCoins, current.userUpiId)
             storage?.saveShareStats(newShareCount, current.referralsCompletedCount)
             current.copy(
-                userCoins = newCoins,
                 shareCount = newShareCount,
-                transactions = listOf(tx) + current.transactions,
-                tasks = current.tasks.map { task ->
-                    if (task.id == "task_goal_1000") task.copy(currentProgress = newCoins.coerceAtMost(task.targetProgress))
-                    else task
-                },
-                toastMessage = "+$shareCoins Share Coin mil gaye! Dost video dekhega to +50 Coin aur milega!",
+                toastMessage = "$channelLabel par share hua! Jab dost link se app install karke Google Login karega tab +${RewardsUiState.REFERRAL_VIDEO_REWARD_COINS} Coin milenge.",
             )
         }
     }
@@ -1823,7 +2022,7 @@ class RewardsViewModel(
         _uiState.update { it.copy(toastMessage = message) }
     }
 
-    // ---------------- Malik Only: Publish Real Videos & Real Company Ads ----------------
+    // ---------------- Owner Only: Publish Real Videos & Real Company Ads ----------------
 
     fun publishRealVideo(
         title: String,
@@ -1838,7 +2037,7 @@ class RewardsViewModel(
                 state.copy(
                     toastMessage = result.fold(
                         onSuccess = { "Asli Video live ho gayi! Ab sabko yahi dikhegi." },
-                        onFailure = { it.localizedMessage ?: "Video add karne ke liye verified Malik account se Sign in karein." },
+                        onFailure = { it.localizedMessage ?: "Video add karne ke liye verified Owner account se Sign in karein." },
                     ),
                 )
             }
@@ -1853,7 +2052,7 @@ class RewardsViewModel(
                 state.copy(
                     toastMessage = result.fold(
                         onSuccess = { "Video hata di gayi." },
-                        onFailure = { it.localizedMessage ?: "Sirf verified Malik hata sakta hai." },
+                        onFailure = { it.localizedMessage ?: "Sirf verified Owner hata sakta hai." },
                     ),
                 )
             }
@@ -1912,7 +2111,7 @@ class RewardsViewModel(
                 } else {
                     state.copy(
                         toastMessage = result.exceptionOrNull()?.localizedMessage
-                            ?: "Ad lagane ke liye verified Malik account se Sign in karein.",
+                            ?: "Ad lagane ke liye verified Owner account se Sign in karein.",
                     )
                 }
             }
@@ -1927,14 +2126,14 @@ class RewardsViewModel(
                 state.copy(
                     toastMessage = result.fold(
                         onSuccess = { "Company Ad hata diya gaya — ab 'Contact Karo' slot dikhega." },
-                        onFailure = { it.localizedMessage ?: "Sirf verified Malik hata sakta hai." },
+                        onFailure = { it.localizedMessage ?: "Sirf verified Owner hata sakta hai." },
                     ),
                 )
             }
         }
     }
 
-    // ---------------- Online Video / Ad Submissions & Malik Control Actions ----------------
+    // ---------------- Online Video / Ad Submissions & Owner Control Actions ----------------
 
     fun submitVideoForApproval(
         title: String,
@@ -1955,7 +2154,7 @@ class RewardsViewModel(
             _uiState.update { state ->
                 state.copy(
                     toastMessage = result.fold(
-                        onSuccess = { "Video Malik ki Pending list me save ho gayi! YES hone par sabko dikhegi." },
+                        onSuccess = { "Video Owner ki Pending list me save ho gayi! YES hone par sabko dikhegi." },
                         onFailure = { it.localizedMessage ?: "Video submit nahi ho payi — dobara koshish karein." },
                     ),
                 )
@@ -1999,7 +2198,7 @@ class RewardsViewModel(
             _uiState.update { state ->
                 state.copy(
                     toastMessage = result.fold(
-                        onSuccess = { "Tumhara Ad Malik ke paas Approval ke liye gaya hai" },
+                        onSuccess = { "Tumhara Ad Owner ke paas Approval ke liye gaya hai" },
                         onFailure = { it.localizedMessage ?: state.toastMessage },
                     ),
                 )
@@ -2015,7 +2214,7 @@ class RewardsViewModel(
                 state.copy(
                     toastMessage = result.fold(
                         onSuccess = { "Fake UTR pakda gaya! Ad Block aur submitter account permanently block kar diya gaya (no refund)." },
-                        onFailure = { it.localizedMessage ?: "Sirf verified Malik Fake UTR block kar sakta hai." },
+                        onFailure = { it.localizedMessage ?: "Sirf verified Owner Fake UTR block kar sakta hai." },
                     ),
                 )
             }
@@ -2031,11 +2230,11 @@ class RewardsViewModel(
                     toastMessage = result.fold(
                         onSuccess = {
                             if (approve) {
-                                if (item.videoUrl.isNotBlank()) "Malik ne YES kiya! Video sabke liye live ho gayi."
+                                if (item.videoUrl.isNotBlank()) "Owner ne YES kiya! Video sabke liye live ho gayi."
                                 else "Approved! Video link neeche Asli Video card se add karein."
                             } else "Video submission reject kar di gayi."
                         },
-                        onFailure = { it.localizedMessage ?: "Sirf verified Malik approve/reject kar sakta hai." },
+                        onFailure = { it.localizedMessage ?: "Sirf verified Owner approve/reject kar sakta hai." },
                     ),
                 )
             }
@@ -2089,7 +2288,7 @@ class RewardsViewModel(
                     state.copy(
                         toastMessage = result.fold(
                             onSuccess = { "REJECT kiya gaya — Ad wale ko 'Paisa nahi mila, dobara bhejo' dikh raha hai." },
-                            onFailure = { it.localizedMessage ?: "Sirf verified Malik approve/reject kar sakta hai." },
+                            onFailure = { it.localizedMessage ?: "Sirf verified Owner approve/reject kar sakta hai." },
                         ),
                     )
                 }
@@ -2112,7 +2311,7 @@ class RewardsViewModel(
                 state.copy(
                     toastMessage = result.fold(
                         onSuccess = { if (active) "Video Chalu kar di gayi!" else "Video Band kar di gayi!" },
-                        onFailure = { it.localizedMessage ?: "Sirf verified Malik band/chalu kar sakta hai." },
+                        onFailure = { it.localizedMessage ?: "Sirf verified Owner band/chalu kar sakta hai." },
                     ),
                 )
             }
@@ -2127,7 +2326,7 @@ class RewardsViewModel(
                 state.copy(
                     toastMessage = result.fold(
                         onSuccess = { if (active) "Ad Chalu kar diya gaya!" else "Ad Band kar diya gaya!" },
-                        onFailure = { it.localizedMessage ?: "Sirf verified Malik band/chalu kar sakta hai." },
+                        onFailure = { it.localizedMessage ?: "Sirf verified Owner band/chalu kar sakta hai." },
                     ),
                 )
             }
@@ -2142,7 +2341,7 @@ class RewardsViewModel(
                 state.copy(
                     toastMessage = result.fold(
                         onSuccess = { if (blocked) "User Block kar diya gaya!" else "User Unblock kar diya gaya!" },
-                        onFailure = { it.localizedMessage ?: "Sirf verified Malik block kar sakta hai." },
+                        onFailure = { it.localizedMessage ?: "Sirf verified Owner block kar sakta hai." },
                     ),
                 )
             }
@@ -2238,7 +2437,7 @@ class RewardsViewModel(
             _uiState.update {
                 it.copy(
                     isUpdatingAppEnabled = false,
-                    ownerPanelFeedback = "Firebase Firestore connected nahi hai. Firebase Console me app_settings/config -> app_enabled banayein.",
+                    ownerPanelFeedback = "Server abhi connected nahi hai. Kripya sahi app config ke sath try karein.",
                 )
             }
             return
@@ -2265,9 +2464,9 @@ class RewardsViewModel(
                     state.copy(
                         isUpdatingAppEnabled = false,
                         ownerPanelFeedback = if (isPerm) {
-                            "Firestore permission denied: Pehle Admin Google account se Sign-In karein aur Firebase Console me app_settings/config rules deploy karein."
+                            "Permission denied: Pehle verified Owner Google account se Sign-In karein."
                         } else {
-                            "Firestore update fail: ${errMsg.ifBlank { "Internet aur Firebase settings check karein." }}"
+                            "Server update fail: ${errMsg.ifBlank { "Internet aur server settings check karein." }}"
                         },
                     )
                 }

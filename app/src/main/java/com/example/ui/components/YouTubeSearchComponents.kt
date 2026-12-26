@@ -53,8 +53,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.model.RealCompanyAd
+import com.example.model.RewardsUiState
 import com.example.model.YouTubeVideoResult
 import com.example.model.YouTubeWatchCoinPolicy
 import com.example.ui.theme.GoldBright
@@ -443,6 +448,281 @@ fun YouTubeSearchMessageCard(
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
                     )
                 }
+            }
+        }
+    }
+}
+
+private data class ShortsAdSlotItem(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val rewardCoins: Int,
+    val brandTag: String,
+    val companyAd: RealCompanyAd? = null,
+)
+
+private val defaultBrandShortsAds = listOf(
+    ShortsAdSlotItem(
+        id = "sponsor_ad_1",
+        title = "Trending Brand Ad",
+        subtitle = "Official Sponsor • Watch & Earn",
+        rewardCoins = RewardsUiState.REWARDED_AD_COINS,
+        brandTag = "Brand Partner",
+    ),
+    ShortsAdSlotItem(
+        id = "sponsor_ad_2",
+        title = "Featured Company Offer",
+        subtitle = "Company Promo • Instant Coins",
+        rewardCoins = RewardsUiState.REWARDED_AD_COINS,
+        brandTag = "Verified Sponsor",
+    ),
+    ShortsAdSlotItem(
+        id = "sponsor_ad_3",
+        title = "Top Store Deal Ad",
+        subtitle = "Daily Brand Showcase",
+        rewardCoins = RewardsUiState.REWARDED_AD_COINS,
+        brandTag = "Shopping & Deals",
+    ),
+    ShortsAdSlotItem(
+        id = "sponsor_ad_4",
+        title = "Popular App Promo Ad",
+        subtitle = "Sponsor Ad • Coin Reward",
+        rewardCoins = RewardsUiState.REWARDED_AD_COINS,
+        brandTag = "Featured Ad",
+    ),
+)
+
+/**
+ * YouTube Shorts-style 2-column vertical/portrait Brand & Company Ads grid.
+ * Shown directly below Search. Every card is clearly marked "Ad".
+ * Filtering works seamlessly when the user searches!
+ */
+@Composable
+fun ShortsAdsTwoColumnSection(
+    companyAds: List<RealCompanyAd>,
+    searchQuery: String,
+    onWatchCompanyAd: (RealCompanyAd) -> Unit,
+    onWatchRewardedAd: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cleanQ = searchQuery.trim().lowercase()
+    val mappedCompanyAds = companyAds
+        .filter { it.active }
+        .map { ad ->
+            ShortsAdSlotItem(
+                id = "company_${ad.id}",
+                title = ad.companyName,
+                subtitle = ad.tagline,
+                rewardCoins = ad.rewardCoinsPerView,
+                brandTag = ad.planLabel.ifBlank { "Company Ad" },
+                companyAd = ad,
+            )
+        }
+
+    val combined = (mappedCompanyAds + defaultBrandShortsAds).let { all ->
+        if (cleanQ.isBlank()) {
+            all.take(4)
+        } else {
+            all.filter { item ->
+                item.title.lowercase().contains(cleanQ) ||
+                    item.subtitle.lowercase().contains(cleanQ) ||
+                    item.brandTag.lowercase().contains(cleanQ)
+            }
+        }
+    }
+
+    if (combined.isEmpty()) return
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("shorts_ads_two_column_section"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    color = GoldBright,
+                    shape = RoundedCornerShape(6.dp),
+                ) {
+                    Text(
+                        text = "Ad",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = Color.Black,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+                Text(
+                    text = if (cleanQ.isBlank()) "Company & Brand Ads" else "Matching Brand Ads",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = Color.White,
+                )
+            }
+            Text(
+                text = "+${RewardsUiState.REWARDED_AD_COINS} Coin",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = Color(0xFF86EFAC),
+            )
+        }
+
+        combined.chunked(2).forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                pair.forEach { slot ->
+                    ShortsBrandAdCard(
+                        item = slot,
+                        onClick = {
+                            if (slot.companyAd != null) {
+                                onWatchCompanyAd(slot.companyAd)
+                            } else {
+                                onWatchRewardedAd()
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (pair.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShortsBrandAdCard(
+    item: ShortsAdSlotItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val gradientColors = if (item.companyAd != null) {
+        listOf(Color(0xFF2B1D00), Color(0xFF141414), Color(0xFF0B0B0B))
+    } else {
+        listOf(Color(0xFF1D2432), Color(0xFF141414), Color(0xFF0B0B0B))
+    }
+
+    Card(
+        modifier = modifier
+            .aspectRatio(0.76f)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .testTag("shorts_ad_card_${item.id}"),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF141414)),
+        border = BorderStroke(1.5.dp, GoldBright.copy(alpha = 0.75f)),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(gradientColors))
+                .padding(12.dp),
+        ) {
+            // Top Row: "Ad" pill badge + Coin pill
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    color = GoldBright,
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.testTag("shorts_ad_badge_${item.id}"),
+                ) {
+                    Text(
+                        text = "Ad",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 11.sp,
+                        ),
+                        color = Color.Black,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+
+                Surface(
+                    color = Color(0xFF064E3B),
+                    shape = RoundedCornerShape(50),
+                ) {
+                    Text(
+                        text = "+${item.rewardCoins}c",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = Color(0xFF86EFAC),
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+            }
+
+            // Center Play Icon
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(GoldBright.copy(alpha = 0.92f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = "Ad Chalao",
+                    tint = Color.Black,
+                    modifier = Modifier.size(30.dp),
+                )
+            }
+
+            // Bottom Text: Brand tag + Title + Subtitle
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomStart),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Campaign,
+                        contentDescription = null,
+                        tint = GoldHighlight,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = item.brandTag,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = GoldHighlight,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        lineHeight = 18.sp,
+                    ),
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = item.subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFD1D5DB),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

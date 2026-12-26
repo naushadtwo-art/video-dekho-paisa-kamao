@@ -242,7 +242,7 @@ object ShareAndInstallHelper {
         return openWhatsAppChat(
             context = context,
             phone10Digits = OWNER_CONTACT_NUMBER,
-            message = "Namaste Malik, main apni asli Video 'Video Dekho Paisa Kamao' App me dalwane ke liye bhej raha hu. (Main abhi WhatsApp par video attach karke bhej raha hu.)",
+            message = "Namaste Owner, main apni asli Video 'Video Dekho Paisa Kamao' App me dalwane ke liye bhej raha hu. (Main abhi WhatsApp par video attach karke bhej raha hu.)",
         )
     }
 
@@ -666,7 +666,7 @@ object ShareAndInstallHelper {
             Paint(numPaint).apply { textSize = 18f * scale },
         )
         canvas.drawText(
-            "Share karne pe 5 Coin • Dost video dekhe to 50 Coin!",
+            "Dost link se app install karke login kare to 50 Coin!",
             width / 2f,
             refBoxTop + 70f * scale,
             Paint(numPaint).apply {

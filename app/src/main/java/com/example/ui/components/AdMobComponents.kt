@@ -293,7 +293,7 @@ fun UpiQrPaymentCard(
             }
 
             Text(
-                text = "Payment karne ke baad neeche 'AD BHEJO' dabayein — Malik YES karte hi Ad live ho jayega.",
+                text = "Payment karne ke baad neeche 'AD BHEJO' dabayein — Owner YES karte hi Ad live ho jayega.",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color(0xFFBBF7D0),
                 textAlign = TextAlign.Center,

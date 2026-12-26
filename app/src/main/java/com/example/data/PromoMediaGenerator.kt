@@ -561,7 +561,7 @@ object PromoMediaGenerator {
             else -> {
                 canvas.drawText("Abhi Download", width / 2f, 448f * scale, titlePaint)
                 canvas.drawText("Karo!", width / 2f, 502f * scale, Paint(titlePaint).apply { color = Color.parseColor("#FBBF24") })
-                canvas.drawText("Share +5 • Dost +50 Coin!", width / 2f, 562f * scale, subPaint)
+                canvas.drawText("Dost Login Kare • +50 Coin!", width / 2f, 562f * scale, subPaint)
             }
         }
 

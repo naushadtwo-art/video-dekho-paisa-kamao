@@ -87,7 +87,8 @@ fun BrandLogoBadge(
 fun BrandHeaderBar(
     balanceCoins: Int,
     onWalletClick: () -> Unit,
-    onMeriKamaiClick: () -> Unit = {},
+    isLoggedIn: Boolean = true,
+    onLoginClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -147,27 +148,29 @@ fun BrandHeaderBar(
 
             Spacer(modifier = Modifier.width(6.dp))
 
-            Surface(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .clickable(onClick = onMeriKamaiClick)
-                    .testTag("header_meri_kamai_button"),
-                color = GoldBright,
-                shape = RoundedCornerShape(50),
-            ) {
-                Text(
-                    text = stringResource(R.string.header_meri_kamai_cta),
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 12.sp,
-                    ),
-                    color = Color.Black,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                )
-            }
+            if (!isLoggedIn) {
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onLoginClick)
+                        .testTag("header_login_button"),
+                    color = GoldBright,
+                    shape = RoundedCornerShape(50),
+                ) {
+                    Text(
+                        text = "Login",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.sp,
+                        ),
+                        color = Color.Black,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
+                }
 
-            Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+            }
 
             Surface(
                 modifier = Modifier

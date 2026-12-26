@@ -15,7 +15,8 @@
     <string name="auth_subtitle">Apne Google account se login karein aur seedha Home page par video search &amp; dekhna shuru karein.</string>
     <string name="auth_google_sign_in_cta">Google se login karo</string>
     <string name="auth_google_loading">Google se login ho raha hai…</string>
-    <string name="auth_google_note">Safe Google Login • Login ke baad seedha Home page khulega</string>
+    <string name="auth_google_note">Safe Google Login • Login ke baad seedha Video &amp; Ad khulega</string>
+    <string name="auth_skip_watch_videos">Abhi Nahi, Pehle Video Dekho</string>
     <string name="device_locked_title">Ek Phone = Sirf 1 Account</string>
     <string name="device_locked_message">1 Phone se 2 Account banaye — Dono Account Block ho gaye hain!</string>
     <string name="account_blocked_title">Account Block Ho Gaya</string>
@@ -31,7 +32,7 @@
     <string name="nav_videos">Videos</string>
     <string name="nav_tasks">Tasks</string>
     <string name="nav_wallet">Wallet</string>
-    <string name="nav_admin">Meri Kamai</string>
+    <string name="nav_admin">Owner Control</string>
     <string name="home_wallet_label">User Coins Balance</string>
     <string name="home_goal_label">Daily Goal</string>
     <string name="home_watch_ad_title">30s Company Ad Dekho</string>
@@ -40,7 +41,7 @@
     <string name="home_featured_videos">Naye Entertainment Videos</string>
     <string name="home_see_all">Sab Dekho</string>
     <string name="home_demo_note">Ad aur Video dono dekhne par aapko Coins milte hain (1 Video = 1 Baar).</string>
-    <string name="videos_header">Asli Videos (Malik Approved)</string>
+    <string name="videos_header">Asli Videos (Owner Approved)</string>
     <string name="videos_subtitle">Sirf asli logo ki bheji hui Videos — Har Video dekhne par +30 Coin milega!</string>
     <string name="videos_watched">Dekha</string>
     <string name="videos_watch_now">Video Kholo</string>
@@ -63,7 +64,7 @@
     <string name="wallet_ads_count">Asli Ads Dekhe</string>
     <string name="wallet_history">Real History (Kis Video / Ad se Kitna Mila)</string>
     <string name="wallet_empty_history">Abhi koi real earning nahi hui hai. Video ya Ad dekh kar Coin kamayein!</string>
-    <string name="wallet_demo_info">Sabhi counters server se judkar asli data dikhate hain. Real Bank/UPI payout payment gateway ya Malik approval ke baad hota hai.</string>
+    <string name="wallet_demo_info">Sabhi counters server se judkar asli data dikhate hain. Real Bank/UPI payout payment gateway ya Owner approval ke baad hota hai.</string>
     <string name="wallet_user_upi_title">UPI Se Paise Nikalo</string>
     <string name="wallet_user_upi_label">UPI Number (10 digit) ya UPI ID (GPay / PhonePe / Paytm)</string>
     <string name="wallet_user_withdraw_cta">UPI Me Nikalo</string>
@@ -73,8 +74,8 @@
     <string name="wallet_bank_name_label">Bank Account / UPI par Likha Naam</string>
     <string name="wallet_pan_rule_note">1 PAN Card sirf 1 ID me chalega. PAN aur Bank/UPI naam bilkul match hona chahiye. Aadhaar kabhi nahi manga jayega.</string>
     <string name="wallet_owner_split_note">Video aur Ad dekh kar roz Coins kamayein — 1000 Coin = ₹10 seedha UPI me!</string>
-    <string name="admin_page_title">MERI KAMAI - Admin Only</string>
-    <string name="admin_page_subtitle">Sirf Malik ke liye • Kamai aur Approval Panel</string>
+    <string name="admin_page_title">OWNER CONTROL - Admin Only</string>
+    <string name="admin_page_subtitle">Sirf Owner ke liye • Kamai aur Approval Panel</string>
     <string name="admin_owner_share_banner">Company Ad aur Video se hone wali poori kamai aur customer rewards ka live hisab yahan dikhta hai.</string>
     <string name="admin_stat_opens_today">App Kholne Ki Ginti</string>
     <string name="admin_stat_ads_today">Asli Ad Dekhe Gaye</string>
@@ -94,16 +95,16 @@
     <string name="admin_withdraw_demo_note">Request server me save hui hai. Real bank transfer Owner approval aur verification ke baad hota hai.</string>
     <string name="admin_history_title">Nikali Gayi Kamai History</string>
     <string name="admin_history_empty">Abhi koi withdrawal nahi hua hai.</string>
-    <string name="admin_lock_title">Sirf Malik Ke Liye</string>
-    <string name="admin_lock_setup_subtitle">Apna 4-digit Admin PIN banayein taaki sirf aap MERI KAMAI dekh sakein.</string>
-    <string name="admin_lock_enter_subtitle">MERI KAMAI kholne ke liye apna 4-digit Admin PIN daalein.</string>
+    <string name="admin_lock_title">Sirf Owner Ke Liye</string>
+    <string name="admin_lock_setup_subtitle">Apna 4-digit Admin PIN banayein taaki sirf aap OWNER CONTROL dekh sakein.</string>
+    <string name="admin_lock_enter_subtitle">OWNER CONTROL kholne ke liye apna 4-digit Admin PIN daalein.</string>
     <string name="admin_lock_set_cta">PIN Set Karo &amp; Kholo</string>
     <string name="admin_lock_unlock_cta">Admin Panel Kholo</string>
     <string name="admin_lock_button">Lock Karo</string>
     <string name="cooldown_title">Thoda aaram karo, fir Video dekho</string>
     <string name="cooldown_subtitle">1 minute me 10 video poore ho gaye. Safety ke liye 1 ghante ka break lagaya gaya hai.</string>
     <string name="cooldown_remaining">Dobara video %1$s baad chalega</string>
-    <string name="owner_approval_section_title">User Withdrawal Requests (Malik Approval)</string>
+    <string name="owner_approval_section_title">User Withdrawal Requests (Owner Approval)</string>
     <string name="owner_approval_section_hint">Har request pehle aapko dikhegi. YES dabane par hi paisa aage jayega.</string>
     <string name="owner_approval_empty">Abhi koi user withdrawal request nahi aayi hai.</string>
     <string name="owner_approval_yes_cta">YES - Paisa Bhejo</string>
@@ -113,20 +114,20 @@
     <string name="status_rejected_owner">Owner ne Reject kiya</string>
     <string name="refer_friend_cta">DOST KO BHEJO - 50 Coin Pao</string>
     <string name="refer_friend_subtitle">WhatsApp pe ek click me Contact aur Group me bhejein</string>
-    <string name="share_all_cta">Share App (+5 Coin)</string>
-    <string name="share_all_subtitle">WhatsApp, Facebook, Instagram sab option</string>
+    <string name="share_all_cta">App Share Karo, Coin Kamao</string>
+    <string name="share_all_subtitle">WhatsApp, Facebook, Instagram, YouTube par share karein</string>
     <string name="install_app_cta">APP INSTALL KARO</string>
     <string name="install_dialog_title">App Kaise Install Kare - 3 Step me</string>
     <string name="install_add_home_cta">Add to Home Screen</string>
     <string name="install_share_pdf_cta">PDF Guide Bhejo (3 Step)</string>
     <string name="install_share_photo_cta">Photo Guide Bhejo (3 Step)</string>
     <string name="company_ad_revenue_split">Is Ad ko poora dekhne par aapko Reward Coins milte hain</string>
-    <string name="referral_rules_note">App Share pe +5 Coin • Link se dost Video dekhe to +50 Coin!</string>
+    <string name="referral_rules_note">Dost link se app install karke login kare tab +50 Coin milenge!</string>
     <string name="home_company_banner_title">APNA PRACHAR KARWAO</string>
     <string name="home_company_banner_sub">1 Din - ₹499 • 7 Din - ₹1999 • 30 Din - ₹4999</string>
     <string name="home_company_banner_cta">APNA PRACHAR KARWAO</string>
     <string name="company_page_title">APNA PRACHAR KARWAO</string>
-    <string name="company_page_headline">Apni Company ka Ad is App me chalao - Malik YES karega tabhi Ad chalega</string>
+    <string name="company_page_headline">Apni Company ka Ad is App me chalao - Owner YES karega tabhi Ad chalega</string>
     <string name="company_page_rate_heading">Ad ka Rate</string>
     <string name="company_plan_day_title">1 Din</string>
     <string name="company_plan_day_price">₹499</string>
@@ -149,17 +150,17 @@
     <string name="company_form_pick_photo">Ad ka Video / Photo Chuno</string>
     <string name="company_form_change_photo">Video / Photo Badlo</string>
     <string name="company_form_photo_selected">Ad Media select ho gaya!</string>
-    <string name="company_form_submit_cta">Form Bhejo (WhatsApp + Malik)</string>
-    <string name="company_form_note">Form bharte hi Malik ko WhatsApp aur Approval panel me request jayegi. Malik YES karega tabhi Ad chalega.</string>
+    <string name="company_form_submit_cta">Form Bhejo (WhatsApp + Owner)</string>
+    <string name="company_form_note">Form bharte hi Owner ko WhatsApp aur Approval panel me request jayegi. Owner YES karega tabhi Ad chalega.</string>
     <string name="company_form_err_name">Kripya Company ka Naam likhein.</string>
     <string name="company_form_err_phone">Sahi 10-digit Mobile Number daalein.</string>
     <string name="company_contact_badge">Direct Official Ad Booking</string>
     <string name="cd_company_ad_photo">Chuna gaya Company Ad photo ya video</string>
     <string name="real_badge_title">REAL APP HAI, AI NAHI HAI</string>
-    <string name="real_badge_subtitle">Koi nakli AI video, nakli coin ya nakli ad nahi. Sab kuch asli Malik handle karta hai.</string>
+    <string name="real_badge_subtitle">Koi nakli AI video, nakli coin ya nakli ad nahi. Sab kuch asli Owner handle karta hai.</string>
     <string name="real_owner_whatsapp_cta">Video/Ad lagwane ke liye sampark karein</string>
     <string name="send_own_video_cta">APNI VIDEO LAGWAO</string>
-    <string name="send_own_video_subtitle">Apni Video, Naam aur Number bhejo — Malik YES dabayega tabhi sabko dikhegi!</string>
+    <string name="send_own_video_subtitle">Apni Video, Naam aur Number bhejo — Owner YES dabayega tabhi sabko dikhegi!</string>
     <string name="empty_videos_title">Abhi Koi Approved Video Nahi Hai</string>
     <string name="empty_videos_subtitle">APNI VIDEO LAGWAO dabakar apna Video bhejein — Owner approve karega tabhi yaha video chalegi!</string>
     <string name="empty_ad_slot_title">Yaha Aapki Company ka Ad Aa Sakta Hai - Contact Karo</string>
@@ -169,9 +170,9 @@
     <string name="real_stats_video_views">Total Video Views</string>
     <string name="real_stats_ad_views">Total Ad Views</string>
     <string name="real_coin_rule_note">Ad aur Video dono dekhne par aapko Coins milte hain!</string>
-    <string name="admin_manage_videos_title">Asli Video App Me Daalo (Malik Only)</string>
+    <string name="admin_manage_videos_title">Asli Video App Me Daalo (Owner Only)</string>
     <string name="admin_manage_videos_hint">WhatsApp pe mili asli Video ka Title aur Link (YouTube/MP4/Drive) yaha daalein. Band/Chalu ya Delete bhi kar sakte hain.</string>
-    <string name="admin_manage_ads_title">Asli Company Ad Chalao (Malik Only)</string>
+    <string name="admin_manage_ads_title">Asli Company Ad Chalao (Owner Only)</string>
     <string name="admin_manage_ads_hint">Jab koi asli Company Ad de, tabhi yaha chalu karein. Band/Chalu ya Delete kar sakte hain.</string>
     <string name="revenue_split_title">Company Ad aur Video Rewards</string>
     <string name="revenue_split_owner">Official Ad Slot</string>
@@ -191,11 +192,11 @@
     <string name="offline_title">Internet Chalu Karo</string>
     <string name="offline_subtitle">Ye app 100% Online chalta hai. Videos, Ads aur Wallet dekhne ke liye Internet chalu karein.</string>
     <string name="offline_retry_cta">Dobara Check Karo</string>
-    <string name="malik_control_title">MALIK KA CONTROL</string>
-    <string name="malik_control_subtitle">Sirf Malik ke liye • Login Zaroori</string>
-    <string name="malik_login_phone_label">Malik Mobile Number</string>
+    <string name="malik_control_title">OWNER CONTROL</string>
+    <string name="malik_control_subtitle">Sirf Owner ke liye • Login Zaroori</string>
+    <string name="malik_login_phone_label">Owner Mobile Number</string>
     <string name="submit_video_title">APNI VIDEO LAGWAO</string>
-    <string name="submit_video_subtitle">Video, Naam aur Number bhejo — Malik YES dabayega tabhi Video sabko dikhegi!</string>
+    <string name="submit_video_subtitle">Video, Naam aur Number bhejo — Owner YES dabayega tabhi Video sabko dikhegi!</string>
     <string name="apna_ad_dalo_cta">APNA AD DALO</string>
     <string name="ad_choice_title">Aapko Kiska Ad Dalna Hai?</string>
     <string name="ad_choice_self">Mera Khud Ka Ad Dalna Hai</string>
@@ -245,7 +246,7 @@
     <string name="promo_download_photo_cta">App ki Photo Download Karo</string>
     <string name="promo_download_video_cta">App ki Video Download Karo</string>
     <string name="promo_social_hint">Facebook, Instagram, YouTube pe daalo, logo ko jodo</string>
-    <string name="promo_bonus_500">App Share karne par +5 Coin aur link se dost Video dekhe to +50 Coin milega</string>
+    <string name="promo_bonus_500">Link se dost app install karke login kare to +50 Coin milega</string>
     <string name="share_whatsapp_cta">WhatsApp Pe Bhejo</string>
     <string name="share_facebook_cta">Facebook Pe Daalo</string>
     <string name="share_instagram_cta">Instagram Pe Daalo</string>
@@ -257,7 +258,7 @@
     <string name="admin_stat_admob_today">Aaj AdMob se Kamai</string>
     <string name="admin_stat_company_today">Aaj Company Ad se Kamai</string>
     <string name="admin_stat_total_kamai">Total Kamai</string>
-    <string name="header_meri_kamai_cta">Meri Kamai</string>
+    <string name="header_meri_kamai_cta">Owner Control</string>
     <string name="user_ad_coin_rate_badge">1 Reward Ad = 20 Coin</string>
     <string name="ad_prepay_banner">Pehle Official UPI QR par Paisa Bhejo, Tabhi Ad Chalega</string>
     <string name="ad_utr_label">Paisa Bhej Diya Hai - UTR Number Dalo</string>
@@ -267,7 +268,7 @@
     <string name="ad_utr_box_title">TRANSACTION ID / UTR DALO</string>
     <string name="ad_utr_phonepe_hint">PhonePe / UPI QR par paisa bhej ke, uska 12 number wala UTR yaha dalo</string>
     <string name="ad_utr_required_note">Bina 12 number wala UTR dale AD BHEJO button nahi chalega</string>
-    <string name="ad_submitted_for_approval">Tumhara Ad Malik ke paas Approval ke liye gaya hai</string>
+    <string name="ad_submitted_for_approval">Tumhara Ad Owner ke paas Approval ke liye gaya hai</string>
     <string name="ad_rejected_retry_msg">Paisa nahi mila, dobara bhejo</string>
     <string name="admin_payment_check_cta">NAYE PAYMENT CHECK KARO</string>
     <string name="admin_payment_check_subtitle">Saare Pending Ad ke UTR / Payment check karke Approve ya Reject karein</string>
@@ -277,8 +278,8 @@
     <string name="video_30_percent_notice">Is Video ko poora dekhne par aapko Coin bonus milega</string>
     <string name="video_30_percent_tumko">Is Video ko dekhne par +30 Coin milenge</string>
     <string name="ad_upi_axl_instruction">UPI QR se payment karke 12 digit ka UTR dalo</string>
-    <string name="auth_login_first_banner">Login ke baad hi Video Dekho Paisa Kamao khulega</string>
-    <string name="wallet_account_card_title">Firebase Verified Account</string>
+    <string name="auth_login_first_banner">Google Login Karein aur Coin Kamayein</string>
+    <string name="wallet_account_card_title">Verified Account</string>
     <string name="wallet_logout_cta">Logout / Account Badlo</string>
     <string name="owner_contact_cta">Video/Ad lagwane ke liye sampark karein</string>
     <string name="owner_contact_dialog_title">Video / Ad Lagwane Ke Liye Sampark Karein</string>
@@ -294,11 +295,11 @@
     <string name="owner_panel_switch_hint">Switch band karne par app sabhi users ke phone par band ho jayegi.</string>
     <string name="app_disabled_title">App band hai</string>
     <string name="app_disabled_subtitle">Yeh app abhi band hai. Kripya baad me dobara check karein.</string>
-    <string name="yt_search_placeholder">YouTube video search karo (gaana, comedy…)</string>
+    <string name="yt_search_placeholder">Search karo: Video ya Brand Ad…</string>
     <string name="yt_search_button">Search</string>
     <string name="yt_search_loading">YouTube se video dhundh rahe hain…</string>
     <string name="yt_search_empty">Is search ke liye koi video nahi mila. Doosra naam likh kar try karo.</string>
-    <string name="yt_search_retry">Dobara Try Karo</string>
+    <string name="yt_search_retry">Dobara koshish karo</string>
     <string name="yt_search_coin_rate">Har 10 second video dekhne par +1 Coin milega</string>
     <string name="yt_search_key_missing">YouTube search abhi chalu nahi hai — pehle API key set karo.</string>
     <string name="yt_search_no_internet">Internet nahi hai ya connection toot gaya. Internet chalu karke dobara search karo.</string>

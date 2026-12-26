@@ -77,6 +77,7 @@ export default {
     const maxResults = Number.isFinite(parsedMax)
       ? Math.min(25, Math.max(1, parsedMax))
       : 20;
+    const rawPageToken = String(url.searchParams.get("pageToken") || "").trim();
 
     // 4. Call YouTube Data API v3 strictly from Cloudflare's server
     const ytUrl = new URL("https://www.googleapis.com/youtube/v3/search");
@@ -86,6 +87,9 @@ export default {
     ytUrl.searchParams.set("safeSearch", "moderate");
     ytUrl.searchParams.set("maxResults", String(maxResults));
     ytUrl.searchParams.set("q", rawQuery);
+    if (rawPageToken && rawPageToken.length <= 64) {
+      ytUrl.searchParams.set("pageToken", rawPageToken);
+    }
     ytUrl.searchParams.set("key", apiKey);
 
     try {
@@ -116,8 +120,10 @@ export default {
             },
           }))
         : [];
+      const nextPageToken =
+        data && typeof data.nextPageToken === "string" ? data.nextPageToken.trim() : "";
 
-      return jsonResponse({ items }, 200, {
+      return jsonResponse({ items, nextPageToken }, 200, {
         "Cache-Control": "public, max-age=60",
       });
     } catch (_err) {

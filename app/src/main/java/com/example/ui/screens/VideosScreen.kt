@@ -36,6 +36,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,7 +54,13 @@ import com.example.data.SocialPlatform
 import com.example.model.RewardsUiState
 import com.example.model.VideoCategory
 import com.example.model.VideoItem
+import com.example.model.YouTubeSearchUiState
+import com.example.model.YouTubeVideoResult
 import com.example.ui.components.InlineFeedAdCard
+import com.example.ui.components.YouTubeHomeSearchBar
+import com.example.ui.components.YouTubeSearchLoadingCard
+import com.example.ui.components.YouTubeSearchMessageCard
+import com.example.ui.components.YouTubeSearchResultCard
 import com.example.ui.components.YouTubeVideoCard
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldHighlight
@@ -73,6 +80,10 @@ fun VideosScreen(
     onWatchRewardedAd: () -> Unit = onWatchCompanyAd,
     onOpenCompanyAdPage: () -> Unit,
     onOpenSubmitVideoPage: () -> Unit = {},
+    onYouTubeSearchQueryChange: (String) -> Unit = {},
+    onYouTubeSearchSubmit: () -> Unit = {},
+    onYouTubeSearchClear: () -> Unit = {},
+    onOpenYouTubeVideo: (YouTubeVideoResult) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -142,10 +153,19 @@ fun VideosScreen(
                     )
                 }
 
-                // Prominent YouTube-style Search Bar
-                YoutubeStyleSearchBar(
-                    query = uiState.searchQuery,
-                    onQueryChange = onSearchQueryChange,
+                // Unified Search Bar (Searches YouTube + Videos)
+                YouTubeHomeSearchBar(
+                    query = uiState.youtubeSearchQuery.ifBlank { uiState.searchQuery },
+                    isLoading = uiState.youtubeSearchState is YouTubeSearchUiState.Loading,
+                    onQueryChange = { newText ->
+                        onSearchQueryChange(newText)
+                        onYouTubeSearchQueryChange(newText)
+                    },
+                    onSearchSubmit = onYouTubeSearchSubmit,
+                    onClear = {
+                        onSearchQueryChange("")
+                        onYouTubeSearchClear()
+                    },
                 )
             }
 
@@ -186,7 +206,13 @@ fun VideosScreen(
                 }
             }
 
-            if (filteredVideos.isEmpty()) {
+            val ytState = uiState.youtubeSearchState
+            val filteredFeedVideos = uiState.youtubeFeedVideos.filter { yt ->
+                query.isEmpty() ||
+                    yt.title.lowercase().contains(query) ||
+                    yt.channelTitle.lowercase().contains(query)
+            }
+            if (filteredVideos.isEmpty() && filteredFeedVideos.isEmpty() && ytState is YouTubeSearchUiState.Idle) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -263,6 +289,61 @@ fun VideosScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
+                    when (ytState) {
+                        is YouTubeSearchUiState.Idle -> Unit
+                        is YouTubeSearchUiState.Loading -> {
+                            item(key = "videos_yt_loading") {
+                                YouTubeSearchLoadingCard()
+                            }
+                        }
+                        is YouTubeSearchUiState.Empty -> {
+                            item(key = "videos_yt_empty") {
+                                YouTubeSearchMessageCard(
+                                    message = stringResource(R.string.yt_search_empty),
+                                    isError = false,
+                                )
+                            }
+                        }
+                        is YouTubeSearchUiState.Error -> {
+                            item(key = "videos_yt_error") {
+                                YouTubeSearchMessageCard(
+                                    message = ytState.message,
+                                    isError = true,
+                                    canRetry = ytState.canRetry && ytState.query.isNotBlank(),
+                                    onRetry = onYouTubeSearchSubmit,
+                                )
+                            }
+                        }
+                        is YouTubeSearchUiState.Success -> {
+                            item(key = "videos_yt_header") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "YouTube Results (${ytState.videos.size})",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = GoldHighlight,
+                                    )
+                                    TextButton(onClick = onYouTubeSearchClear) {
+                                        Text(
+                                            text = "Clear",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.White,
+                                        )
+                                    }
+                                }
+                            }
+                            items(ytState.videos, key = { "videos_yt_${it.videoId}" }) { ytVideo ->
+                                YouTubeSearchResultCard(
+                                    video = ytVideo,
+                                    onClick = { onOpenYouTubeVideo(ytVideo) },
+                                )
+                            }
+                        }
+                    }
+
                     filteredVideos.forEachIndexed { index, video ->
                         item(key = "vid_${video.id}") {
                             YouTubeVideoCard(
@@ -287,6 +368,27 @@ fun VideosScreen(
                                     onWatchRewardedAd = onWatchRewardedAd,
                                     onContactForAd = onOpenCompanyAdPage,
                                 )
+                            }
+                        }
+                    }
+
+                    if (ytState !is YouTubeSearchUiState.Success) {
+                        filteredFeedVideos.forEachIndexed { feedIdx, ytVideo ->
+                            item(key = "vid_feed_yt_${ytVideo.videoId}") {
+                                YouTubeSearchResultCard(
+                                    video = ytVideo,
+                                    onClick = { onOpenYouTubeVideo(ytVideo) },
+                                )
+                            }
+                            if ((feedIdx + 1) % 3 == 0) {
+                                item(key = "vid_feed_ad_$feedIdx") {
+                                    InlineFeedAdCard(
+                                        activeAd = uiState.activeCompanyAd,
+                                        onWatchAd = onWatchCompanyAd,
+                                        onWatchRewardedAd = onWatchRewardedAd,
+                                        onContactForAd = onOpenCompanyAdPage,
+                                    )
+                                }
                             }
                         }
                     }

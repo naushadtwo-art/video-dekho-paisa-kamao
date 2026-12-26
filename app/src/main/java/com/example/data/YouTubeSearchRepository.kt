@@ -17,7 +17,11 @@ import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 sealed class YouTubeSearchResponse {
-    data class Success(val videos: List<YouTubeVideoResult>) : YouTubeSearchResponse()
+    data class Success(
+        val videos: List<YouTubeVideoResult>,
+        val nextPageToken: String = "",
+    ) : YouTubeSearchResponse()
+
     data class Error(val message: String, val canRetry: Boolean = true) : YouTubeSearchResponse()
 }
 
@@ -34,10 +38,14 @@ class YouTubeSearchRepository(
     private val authTokenProvider: suspend () -> String? = {
         runCatching { Firebase.auth.currentUser?.getIdToken(false)?.await()?.token }.getOrNull()
     },
+    private val authTokenRefresher: suspend () -> String? = {
+        runCatching { Firebase.auth.currentUser?.getIdToken(true)?.await()?.token }.getOrNull()
+    },
 ) {
     suspend fun searchVideos(
         query: String,
         maxResults: Int = DEFAULT_MAX_RESULTS,
+        pageToken: String = "",
     ): YouTubeSearchResponse = withContext(Dispatchers.IO) {
         val cleanQuery = query.trim()
         if (cleanQuery.isEmpty()) {
@@ -58,34 +66,48 @@ class YouTubeSearchRepository(
                 canRetry = false,
             )
 
-        val url = parsedBaseUrl.newBuilder()
+        val urlBuilder = parsedBaseUrl.newBuilder()
             .addQueryParameter("q", cleanQuery)
             .addQueryParameter("type", "video")
             .addQueryParameter("videoEmbeddable", "true")
             .addQueryParameter("maxResults", maxResults.coerceIn(1, 25).toString())
-            .build()
+        if (pageToken.isNotBlank()) {
+            urlBuilder.addQueryParameter("pageToken", pageToken.trim())
+        }
+        val url = urlBuilder.build()
 
-        val idToken = runCatching { authTokenProvider() }.getOrNull()?.trim()
-        val requestBuilder = Request.Builder()
-            .url(url)
-            .get()
-        if (!idToken.isNullOrEmpty()) {
-            requestBuilder.addHeader("Authorization", "Bearer $idToken")
+        suspend fun executeWithToken(token: String?): Pair<Int, String> {
+            val requestBuilder = Request.Builder()
+                .url(url)
+                .get()
+            if (!token.isNullOrBlank()) {
+                requestBuilder.addHeader("Authorization", "Bearer ${token.trim()}")
+            }
+            return client.newCall(requestBuilder.build()).execute().use { response ->
+                response.code to (response.body?.string().orEmpty())
+            }
         }
 
         try {
-            client.newCall(requestBuilder.build()).execute().use { response ->
-                val bodyString = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    val userMessage = mapHttpErrorMessage(response.code, bodyString)
-                    return@withContext YouTubeSearchResponse.Error(
-                        message = userMessage,
-                        canRetry = response.code >= 500 || response.code == 429,
-                    )
+            val initialToken = runCatching { authTokenProvider() }.getOrNull()?.trim()
+            var (code, bodyString) = executeWithToken(initialToken)
+            if (code == 401) {
+                val refreshedToken = runCatching { authTokenRefresher() }.getOrNull()?.trim()
+                if (!refreshedToken.isNullOrEmpty() && refreshedToken != initialToken) {
+                    val retryResult = executeWithToken(refreshedToken)
+                    code = retryResult.first
+                    bodyString = retryResult.second
                 }
-                val videos = parseSearchJson(bodyString)
-                YouTubeSearchResponse.Success(videos)
             }
+            if (code !in 200..299) {
+                val userMessage = mapHttpErrorMessage(code, bodyString)
+                return@withContext YouTubeSearchResponse.Error(
+                    message = userMessage,
+                    canRetry = code >= 500 || code == 429 || code == 401,
+                )
+            }
+            val (videos, nextPageToken) = parseSearchPage(bodyString)
+            YouTubeSearchResponse.Success(videos = videos, nextPageToken = nextPageToken)
         } catch (e: CancellationException) {
             throw e
         } catch (_: SocketTimeoutException) {
@@ -134,10 +156,12 @@ class YouTubeSearchRepository(
             }
         }
 
-        internal fun parseSearchJson(rawJson: String): List<YouTubeVideoResult> {
-            if (rawJson.isBlank()) return emptyList()
-            val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return emptyList()
-            val items = root.optJSONArray("items") ?: return emptyList()
+        internal fun parseSearchPage(rawJson: String): Pair<List<YouTubeVideoResult>, String> {
+            if (rawJson.isBlank()) return emptyList<YouTubeVideoResult>() to ""
+            val root = runCatching { JSONObject(rawJson) }.getOrNull()
+                ?: return emptyList<YouTubeVideoResult>() to ""
+            val nextPageToken = root.optString("nextPageToken").trim()
+            val items = root.optJSONArray("items") ?: return emptyList<YouTubeVideoResult>() to nextPageToken
             val results = mutableListOf<YouTubeVideoResult>()
 
             for (i in 0 until items.length()) {
@@ -168,8 +192,50 @@ class YouTubeSearchRepository(
                     ),
                 )
             }
-            return results
+            return results to nextPageToken
         }
+
+        internal fun parseSearchJson(rawJson: String): List<YouTubeVideoResult> =
+            parseSearchPage(rawJson).first
+
+        val DEFAULT_FEED_VIDEOS: List<YouTubeVideoResult> = listOf(
+            YouTubeVideoResult(
+                videoId = "M7lc1UVf-VE",
+                title = "New Entertainment & Tech Show Showcase",
+                channelTitle = "Entertainment Hub",
+                thumbnailUrl = "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg",
+            ),
+            YouTubeVideoResult(
+                videoId = "aqz-KE-bpKQ",
+                title = "Superhit Comedy Cartoon Movie • Full Fun",
+                channelTitle = "Comedy Station",
+                thumbnailUrl = "https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg",
+            ),
+            YouTubeVideoResult(
+                videoId = "YE7VzlLtp-4",
+                title = "Top Family Comedy & Short Film",
+                channelTitle = "Desi Natak & Fun",
+                thumbnailUrl = "https://i.ytimg.com/vi/YE7VzlLtp-4/hqdefault.jpg",
+            ),
+            YouTubeVideoResult(
+                videoId = "jNQXAC9IVRw",
+                title = "Trending Funny Vlog & Classic Moments",
+                channelTitle = "Viral Show",
+                thumbnailUrl = "https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg",
+            ),
+            YouTubeVideoResult(
+                videoId = "dQw4w9WgXcQ",
+                title = "Superhit Classic Party Music Video",
+                channelTitle = "Hit Music Official",
+                thumbnailUrl = "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+            ),
+            YouTubeVideoResult(
+                videoId = "LXb3EKWsInQ",
+                title = "Scenic Travel & Chill Lo-Fi Music Tour",
+                channelTitle = "Travel Beats",
+                thumbnailUrl = "https://i.ytimg.com/vi/LXb3EKWsInQ/hqdefault.jpg",
+            ),
+        )
 
         private val VIDEO_ID_REGEX = Regex("^[A-Za-z0-9_-]{6,20}$")
 

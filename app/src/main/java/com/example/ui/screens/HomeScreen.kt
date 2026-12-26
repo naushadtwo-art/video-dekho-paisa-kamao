@@ -1,88 +1,64 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BusinessCenter
-import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Campaign
-import androidx.compose.material.icons.rounded.Chat
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.HourglassTop
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.MonetizationOn
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tv
-import androidx.compose.material.icons.rounded.Verified
-import androidx.compose.material.icons.rounded.VideoCall
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.PromoMediaGenerator
-import com.example.data.ShareAndInstallHelper
 import com.example.data.SocialPlatform
 import com.example.model.AdOwnerType
+import com.example.model.HomeFeedCategory
 import com.example.model.RewardsUiState
 import com.example.model.VideoCategory
 import com.example.model.VideoItem
@@ -90,30 +66,29 @@ import com.example.model.YouTubeSearchUiState
 import com.example.model.YouTubeVideoResult
 import com.example.ui.components.AdMobBannerAdBar
 import com.example.ui.components.InlineFeedAdCard
-import com.example.ui.components.OwnerContactCtaButton
-import com.example.ui.components.PromoVideoCard
+import com.example.ui.components.ShortsAdsTwoColumnSection
 import com.example.ui.components.YouTubeHomeSearchBar
 import com.example.ui.components.YouTubeSearchLoadingCard
 import com.example.ui.components.YouTubeSearchMessageCard
 import com.example.ui.components.YouTubeSearchResultCard
 import com.example.ui.components.YouTubeVideoCard
-import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldHighlight
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 
 @Composable
 fun HomeScreen(
     uiState: RewardsUiState,
     onSearchQueryChange: (String) -> Unit,
-    onSelectCategory: (VideoCategory) -> Unit,
+    onSelectCategory: (VideoCategory) -> Unit = {},
     onWatchCompanyAd: () -> Unit,
     onWatchRewardedAd: () -> Unit = onWatchCompanyAd,
-    onReferFriendWhatsApp: () -> Unit,
-    onShareAllApps: () -> Unit,
-    onOpenInstallGuide: () -> Unit,
+    onReferFriendWhatsApp: () -> Unit = {},
+    onShareAllApps: () -> Unit = {},
+    onOpenInstallGuide: () -> Unit = {},
     onInstallAppDirect: () -> Unit = onOpenInstallGuide,
-    onOpenCompanyAdPage: () -> Unit,
+    onOpenCompanyAdPage: () -> Unit = {},
     onOpenBrandPartnerPage: () -> Unit = onOpenCompanyAdPage,
     onOpenAdFormWithType: (AdOwnerType) -> Unit = { onOpenCompanyAdPage() },
     onOpenSubmitVideoPage: () -> Unit = {},
@@ -127,101 +102,90 @@ fun HomeScreen(
     onShowMessage: (String) -> Unit = {},
     onSharedPromoReward: (String) -> Unit = {},
     onOpenComments: (VideoItem) -> Unit,
-    onSeeAllVideos: () -> Unit,
-    onOpenWallet: () -> Unit,
+    onSeeAllVideos: () -> Unit = {},
+    onOpenWallet: () -> Unit = {},
     onYouTubeSearchQueryChange: (String) -> Unit = {},
     onYouTubeSearchSubmit: () -> Unit = {},
     onYouTubeSearchClear: () -> Unit = {},
     onOpenYouTubeVideo: (YouTubeVideoResult) -> Unit = {},
+    onLoadMoreVideos: () -> Unit = {},
+    onSelectHomeCategory: (HomeFeedCategory) -> Unit = {},
+    onRetryFeed: () -> Unit = {},
+    onRetryLoadMoreFeed: () -> Unit = {},
+    listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var showAdChoiceDialog by remember { mutableStateOf(false) }
-    var isDownloadingPromoVideo by remember { mutableStateOf(false) }
-    var promoVideoProgress by remember { mutableFloatStateOf(0f) }
-    var savedPromoVideoUri by remember { mutableStateOf<Uri?>(null) }
+    var showSharePlatformDialog by remember { mutableStateOf(false) }
 
-    if (showAdChoiceDialog) {
-        AlertDialog(
-            onDismissRequest = { showAdChoiceDialog = false },
-            containerColor = Color(0xFF141414),
-            title = {
-                Text(
-                    text = stringResource(R.string.ad_choice_title),
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                    color = Color.White,
-                    textAlign = TextAlign.Center,
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("ad_owner_choice_dialog"),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Button(
-                        onClick = {
-                            showAdChoiceDialog = false
-                            onOpenAdFormWithType(AdOwnerType.SELF)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .testTag("ad_choice_self_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = GoldBright,
-                            contentColor = Color.Black,
-                        ),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.ad_choice_self),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            maxLines = 1,
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            showAdChoiceDialog = false
-                            onOpenAdFormWithType(AdOwnerType.OTHER)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .testTag("ad_choice_other_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = Color.Black,
-                        ),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.ad_choice_other),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            maxLines = 1,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showAdChoiceDialog = false }) {
-                    Text(text = "Band Karo", color = GoldHighlight)
-                }
-            },
-        )
+    val activeSearchText = uiState.youtubeSearchQuery.ifBlank { uiState.searchQuery }
+    val cleanQuery = activeSearchText.trim().lowercase()
+
+    val filteredOwnerVideos = remember(uiState.videos, cleanQuery) {
+        uiState.videos.filter { video ->
+            cleanQuery.isEmpty() ||
+                video.title.lowercase().contains(cleanQuery) ||
+                video.subtitle.lowercase().contains(cleanQuery) ||
+                video.artistOrHero.lowercase().contains(cleanQuery) ||
+                video.category.label.lowercase().contains(cleanQuery)
+        }
     }
-    val query = uiState.searchQuery.trim().lowercase()
-    val filteredVideos = uiState.videos.filter { video ->
-        val matchesCategory = uiState.selectedCategory == VideoCategory.ALL ||
-            video.category == uiState.selectedCategory
-        val matchesSearch = query.isEmpty() ||
-            video.title.lowercase().contains(query) ||
-            video.subtitle.lowercase().contains(query) ||
-            video.artistOrHero.lowercase().contains(query) ||
-            video.category.label.lowercase().contains(query)
-        matchesCategory && matchesSearch
+
+    val filteredFeedVideos = remember(uiState.youtubeFeedVideos, cleanQuery) {
+        uiState.youtubeFeedVideos.filter { video ->
+            cleanQuery.isEmpty() ||
+                video.title.lowercase().contains(cleanQuery) ||
+                video.channelTitle.lowercase().contains(cleanQuery)
+        }
+    }
+
+    // Infinite scroll trigger: load next 20 videos via nextPageToken when near the bottom
+    LaunchedEffect(
+        listState,
+        cleanQuery,
+        uiState.youtubeSearchState,
+        uiState.isLoadingMoreFeed,
+        uiState.isInitialFeedLoading,
+    ) {
+        snapshotFlow {
+            val layoutInfo = listState.layoutInfo
+            val totalItems = layoutInfo.totalItemsCount
+            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            totalItems > 0 && lastVisible >= totalItems - 3
+        }
+            .distinctUntilChanged()
+            .filter {
+                it &&
+                    !uiState.isLoadingMoreFeed &&
+                    !uiState.isInitialFeedLoading &&
+                    (cleanQuery.isEmpty() || uiState.youtubeSearchState is YouTubeSearchUiState.Success)
+            }
+            .collect {
+                onLoadMoreVideos()
+            }
+    }
+
+    if (showSharePlatformDialog) {
+        AppSharePlatformsDialog(
+            onSelectPlatform = { platform ->
+                showSharePlatformDialog = false
+                val ok = PromoMediaGenerator.shareAppToPlatform(
+                    context = context,
+                    platform = platform,
+                    referralCode = uiState.referralCode,
+                )
+                if (ok) {
+                    onSharedPromoReward(platform.label)
+                } else {
+                    onShowMessage("${platform.label} open nahi hua — dobara koshish karein.")
+                }
+            },
+            onShareAll = {
+                showSharePlatformDialog = false
+                onShareAllApps()
+            },
+            onDismiss = { showSharePlatformDialog = false },
+        )
     }
 
     Box(
@@ -229,42 +193,214 @@ fun HomeScreen(
         contentAlignment = Alignment.TopCenter,
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .widthIn(max = 680.dp)
                 .fillMaxSize()
                 .testTag("home_screen_list"),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-
-            // 00. TOP YOUTUBE VIDEO SEARCH BAR (official YouTube Data API v3 + in-app player)
-            item(key = "home_top_youtube_search_bar") {
+            // 1. Unified YouTube-style Search Bar (Searches both Ads & Videos)
+            item(key = "home_search_bar") {
                 YouTubeHomeSearchBar(
-                    query = uiState.youtubeSearchQuery,
+                    query = activeSearchText,
                     isLoading = uiState.youtubeSearchState is YouTubeSearchUiState.Loading,
-                    onQueryChange = onYouTubeSearchQueryChange,
+                    onQueryChange = { newText ->
+                        onSearchQueryChange(newText)
+                        onYouTubeSearchQueryChange(newText)
+                    },
                     onSearchSubmit = onYouTubeSearchSubmit,
-                    onClear = onYouTubeSearchClear,
+                    onClear = {
+                        onSearchQueryChange("")
+                        onYouTubeSearchClear()
+                    },
                 )
             }
 
+            // 1b. Category Chips: All, Comedy, Music, News, Cricket, Movies
+            item(key = "home_category_chips") {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_category_chips_row"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp),
+                ) {
+                    items(
+                        items = HomeFeedCategory.entries,
+                        key = { it.name },
+                    ) { category ->
+                        val selected = uiState.selectedHomeFeedCategory == category &&
+                            uiState.youtubeSearchState !is YouTubeSearchUiState.Success
+                        Surface(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(50))
+                                .clickable { onSelectHomeCategory(category) }
+                                .testTag("home_category_chip_${category.name.lowercase()}"),
+                            color = if (selected) GoldBright else Color(0xFF141414),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (selected) GoldBright else Color(0xFF3F3F46),
+                            ),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            ) {
+                                Text(
+                                    text = category.label,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    ),
+                                    color = if (selected) Color.Black else Color.White,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Small App Share button ("App Share Karo, Coin Kamao") -> WhatsApp, Facebook, Instagram, YouTube
+            item(key = "home_small_share_row") {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { showSharePlatformDialog = true }
+                        .testTag("home_share_app_small_button"),
+                    color = Color(0xFF141414),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, GoldBright.copy(alpha = 0.75f)),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = null,
+                                tint = GoldBright,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.share_all_cta),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = stringResource(R.string.referral_rules_note),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF86EFAC),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Surface(
+                            color = GoldBright,
+                            shape = RoundedCornerShape(50),
+                        ) {
+                            Text(
+                                text = "Share",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = Color.Black,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3. Shorts-Style 2-Column Company & Brand Ads (badged "Ad")
+            item(key = "home_shorts_ads_grid") {
+                ShortsAdsTwoColumnSection(
+                    companyAds = uiState.companyAds,
+                    searchQuery = activeSearchText,
+                    onWatchCompanyAd = { onWatchCompanyAd() },
+                    onWatchRewardedAd = onWatchRewardedAd,
+                )
+            }
+
+            // 3b. Initial Feed Loading Spinner or Error Card with "Dobara koshish karo"
+            if (uiState.isInitialFeedLoading && uiState.youtubeSearchState !is YouTubeSearchUiState.Loading) {
+                item(key = "home_initial_feed_loading") {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_feed_loading_card"),
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0xFF141414),
+                        border = BorderStroke(1.dp, Color(0xFF2E2E32)),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                color = GoldBright,
+                                strokeWidth = 2.5.dp,
+                            )
+                            Spacer(modifier = Modifier.size(12.dp))
+                            Text(
+                                text = "Videos load ho rahe hain…",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.White,
+                            )
+                        }
+                    }
+                }
+            } else if (!uiState.feedErrorMessage.isNullOrBlank() && uiState.youtubeSearchState !is YouTubeSearchUiState.Error) {
+                item(key = "home_initial_feed_error") {
+                    YouTubeSearchMessageCard(
+                        message = uiState.feedErrorMessage,
+                        isError = true,
+                        canRetry = true,
+                        onRetry = onRetryFeed,
+                        modifier = Modifier.testTag("home_feed_error_card"),
+                    )
+                }
+            }
+
+            // 4. Live Search Results (when user actively searched YouTube)
             when (val ytState = uiState.youtubeSearchState) {
                 is YouTubeSearchUiState.Idle -> Unit
                 is YouTubeSearchUiState.Loading -> {
-                    item(key = "home_yt_search_loading") {
+                    item(key = "yt_search_loading") {
                         YouTubeSearchLoadingCard()
                     }
                 }
                 is YouTubeSearchUiState.Empty -> {
-                    item(key = "home_yt_search_empty") {
-                        YouTubeSearchMessageCard(
-                            message = stringResource(R.string.yt_search_empty),
-                            isError = false,
-                        )
+                    if (filteredOwnerVideos.isEmpty() && filteredFeedVideos.isEmpty()) {
+                        item(key = "yt_search_empty") {
+                            YouTubeSearchMessageCard(
+                                message = stringResource(R.string.yt_search_empty),
+                                isError = false,
+                            )
+                        }
                     }
                 }
                 is YouTubeSearchUiState.Error -> {
-                    item(key = "home_yt_search_error") {
+                    item(key = "yt_search_error") {
                         YouTubeSearchMessageCard(
                             message = ytState.message,
                             isError = true,
@@ -274,18 +410,24 @@ fun HomeScreen(
                     }
                 }
                 is YouTubeSearchUiState.Success -> {
-                    item(key = "home_yt_search_results_header") {
+                    item(key = "yt_search_header") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "YouTube Results (${ytState.videos.size})",
+                                text = "Search Results (${ytState.videos.size})",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                 color = GoldHighlight,
                             )
-                            TextButton(onClick = onYouTubeSearchClear) {
+                            TextButton(
+                                onClick = {
+                                    onSearchQueryChange("")
+                                    onYouTubeSearchClear()
+                                },
+                                modifier = Modifier.testTag("home_yt_clear_results"),
+                            ) {
                                 Text(
                                     text = "Clear",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
@@ -294,898 +436,43 @@ fun HomeScreen(
                             }
                         }
                     }
-                    items(ytState.videos, key = { "home_yt_${it.videoId}" }) { ytVideo ->
-                        YouTubeSearchResultCard(
-                            video = ytVideo,
-                            onClick = { onOpenYouTubeVideo(ytVideo) },
-                        )
-                    }
-                }
-            }
 
-            // 00a. BIG UNLIMITED REWARDED AD BUTTON CARD ("Unlimited Ad Dekho, Har Ad Par 20 Coin Lo", 30s cooldown)
-            item {
-                val buttonText = when {
-                    uiState.isInRewardedCooldown -> "Agla Ad ${uiState.rewardedCooldownRemainingSec}s baad khulega"
-                    uiState.isRewardedAdInProgress -> "Ad Load Ho Raha Hai..."
-                    else -> RewardsUiState.REWARDED_AD_BUTTON_LABEL
-                }
-                val isRewardedEnabled = !uiState.isInRewardedCooldown &&
-                    !uiState.isRewardedAdInProgress
-
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_big_rewarded_ad_card"),
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF141414)),
-                    border = BorderStroke(
-                        width = 2.dp,
-                        color = if (isRewardedEnabled) Color(0xFF25D366) else Color(0xFF52525B),
-                    ),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(Color(0xFF0D2818), Color(0xFF1B1600)),
-                                ),
-                            )
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Surface(
-                            color = if (isRewardedEnabled) GoldBright else Color(0xFF27272A),
-                            shape = RoundedCornerShape(50),
-                        ) {
-                            Text(
-                                text = "Unlimited Ads • +${RewardsUiState.REWARDED_AD_COINS} Coin / Ad",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = if (isRewardedEnabled) Color.Black else Color.White,
-                                modifier = Modifier
-                                    .padding(horizontal = 12.dp, vertical = 5.dp)
-                                    .testTag("home_rewarded_unlimited_badge"),
+                    ytState.videos.forEachIndexed { index, ytVideo ->
+                        item(key = "yt_result_${ytVideo.videoId}") {
+                            YouTubeSearchResultCard(
+                                video = ytVideo,
+                                onClick = { onOpenYouTubeVideo(ytVideo) },
                             )
                         }
-                        Text(
-                            text = "Poora Ad dekhne par +${RewardsUiState.REWARDED_AD_COINS} Coin • Beech me band karne par 0 Coin",
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFFE5E7EB),
-                            textAlign = TextAlign.Center,
-                        )
-                        Button(
-                            onClick = onWatchRewardedAd,
-                            enabled = isRewardedEnabled,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 64.dp)
-                                .testTag("home_big_rewarded_ad_button"),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF25D366),
-                                contentColor = Color.Black,
-                                disabledContainerColor = Color(0xFF27272A),
-                                disabledContentColor = Color(0xFFD4D4D8),
-                            ),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(26.dp),
-                            )
-                            androidx.compose.foundation.layout.Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = buttonText,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                        if ((index + 1) % 3 == 0) {
+                            item(key = "yt_result_ad_$index") {
+                                InlineFeedAdCard(
+                                    activeAd = uiState.activeCompanyAd,
+                                    onWatchAd = onWatchCompanyAd,
+                                    onWatchRewardedAd = onWatchRewardedAd,
+                                    onContactForAd = onOpenCompanyAdPage,
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // 00. BIG TOP "APP INSTALL KARO" BUTTON -> 1-tap Home Screen icon ('Video Dekho Paisa Kamao')
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_top_install_card"),
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF141414)),
-                    border = BorderStroke(width = 2.dp, color = GoldBright),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(Color(0xFF2B2000), Color(0xFF121212)),
-                                ),
-                            )
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.install_top_subtitle),
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
-                            textAlign = TextAlign.Center,
-                        )
-                        Button(
-                            onClick = onInstallAppDirect,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp)
-                                .testTag("home_top_install_button"),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = GoldBright,
-                                contentColor = Color.Black,
-                            ),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Download,
-                                contentDescription = null,
-                                tint = Color.Black,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Text(
-                                text = "  ${stringResource(R.string.install_app_cta)}",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        TextButton(
-                            onClick = onOpenInstallGuide,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("home_install_guide_link"),
-                        ) {
-                            Text(
-                                text = "3-Step Install Guide PDF / Photo →",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = GoldHighlight,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 0. TOP SHARE CARD — "App Ko Share Karo" (Publish AI Studio se hoga, App se nahi)
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_share_top_card"),
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0D2818)),
-                    border = BorderStroke(width = 2.dp, color = Color(0xFF25D366)),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Surface(
-                            color = Color(0xFF25D366),
-                            shape = RoundedCornerShape(50),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.real_badge_100_percent),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = Color.Black,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                            )
-                        }
-
-                        Text(
-                            text = stringResource(R.string.publish_app_subtitle),
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
-                            textAlign = TextAlign.Center,
-                        )
-
-                        Button(
-                            onClick = onSharePublishedApp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp)
-                                .testTag("published_share_all_button"),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF25D366),
-                                contentColor = Color.Black,
-                            ),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Share,
-                                contentDescription = null,
-                                tint = Color.Black,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Text(
-                                text = "  ${stringResource(R.string.published_share_cta)}",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 0b. BIG YELLOW "APNI COMPANY KA AD LAGAO - ₹499 SE SHURU" BUTTON -> Click karte hi Form khule!
-            item {
-                Button(
-                    onClick = onOpenCompanyAdPage,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(60.dp)
-                        .testTag("home_apna_ad_dalo_button"),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = GoldBright,
-                        contentColor = Color.Black,
-                    ),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Campaign,
-                        contentDescription = null,
-                        tint = Color.Black,
-                        modifier = Modifier.size(26.dp),
-                    )
+            // 5. All Videos 1-by-1 Vertical Feed (Owner Approved Videos + Playable YouTube Feed) + Interleaved Ads
+            val showDefaultFeed = uiState.youtubeSearchState !is YouTubeSearchUiState.Success
+            if (filteredOwnerVideos.isNotEmpty() || (showDefaultFeed && filteredFeedVideos.isNotEmpty())) {
+                item(key = "home_all_videos_heading") {
                     Text(
-                        text = "  ${stringResource(R.string.home_company_yellow_cta)}",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = stringResource(R.string.home_featured_videos),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = Color.White,
                     )
                 }
-            }
 
-            // 0c. EXECUTIVE "BADE BRAND KE LIYE - APNA AD YAHA CHALAO" CARD
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenBrandPartnerPage)
-                        .testTag("home_brand_partner_card"),
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF141414)),
-                    border = BorderStroke(2.dp, GoldBright),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(Color(0xFF332600), Color(0xFF0E0E0E)),
-                                ),
-                            )
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(GoldBright),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.BusinessCenter,
-                                    contentDescription = null,
-                                    tint = Color.Black,
-                                    modifier = Modifier.size(28.dp),
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    text = stringResource(R.string.brand_home_cta),
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        lineHeight = 19.sp,
-                                    ),
-                                    color = GoldHighlight,
-                                )
-                                Text(
-                                    text = stringResource(R.string.brand_home_sub),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Color.White,
-                                )
-                            }
-                        }
-                        Button(
-                            onClick = onOpenBrandPartnerPage,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("home_brand_partner_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White,
-                                contentColor = Color.Black,
-                            ),
-                        ) {
-                            Text(
-                                text = "Brand Rate Card & Contact →",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 0d. 30-SECOND APP KI PROMOTION VIDEO + APP KA PRACHAR KARO (500 Coin Bonus)
-            item {
-                PromoVideoCard(
-                    isDownloadingVideo = isDownloadingPromoVideo,
-                    downloadProgress = promoVideoProgress,
-                    savedVideoUri = savedPromoVideoUri,
-                    onDownloadVideo = {
-                        if (!isDownloadingPromoVideo) {
-                            isDownloadingPromoVideo = true
-                            promoVideoProgress = 0.05f
-                            scope.launch {
-                                val result = PromoMediaGenerator.generateAndSavePromoVideoMp4(
-                                    context = context,
-                                    referralCode = uiState.referralCode,
-                                    onProgress = { progress -> promoVideoProgress = progress },
-                                )
-                                isDownloadingPromoVideo = false
-                                result.onSuccess { uri ->
-                                    savedPromoVideoUri = uri
-                                    onShowMessage("30s Promo Video Gallery me save ho gaya! Ab Facebook/Instagram/YouTube pe daalein.")
-                                }.onFailure { err ->
-                                    onShowMessage(err.message ?: "Video save karne me dikkat aayi.")
-                                }
-                            }
-                        }
-                    },
-                    onShareSavedVideo = { uri ->
-                        PromoMediaGenerator.shareSavedMedia(
-                            context = context,
-                            mediaUri = uri,
-                            mimeType = "video/mp4",
-                            referralCode = uiState.referralCode,
-                            chooserTitle = "30s Promo Video Share Karo",
-                        )
-                        onSharedPromoReward("Promo Video")
-                    },
-                    onOpenPromotionPage = onOpenPromotionPage,
-                )
-            }
-
-            // 1. REAL APP HAI, AI NAHI HAI + Single "Video/Ad lagwane ke liye sampark karein" CTA (no visible number)
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_real_contact_card"),
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF141414)),
-                    border = BorderStroke(2.dp, GoldBright),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(Color(0xFF2B2000), Color(0xFF111111)),
-                                ),
-                            )
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(GoldBright),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Verified,
-                                    contentDescription = null,
-                                    tint = Color.Black,
-                                    modifier = Modifier.size(26.dp),
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.real_badge_title),
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 20.sp,
-                                    ),
-                                    color = Color.White,
-                                    modifier = Modifier.testTag("home_real_badge_title"),
-                                )
-                                Text(
-                                    text = stringResource(R.string.real_badge_subtitle),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFFE5E7EB),
-                                )
-                            }
-                        }
-
-                        OwnerContactCtaButton(
-                            prefillMessage = "Namaste, mujhe Video Dekho Paisa Kamao app me Video/Ad lagwana hai.",
-                            buttonTestTag = "home_owner_whatsapp_button",
-                        )
-                    }
-                }
-            }
-
-            // 2. REAL STATS ONLY (Video Views, Ad Views, Real Earned Coins)
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenWallet)
-                        .testTag("home_real_stats_card"),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF141414)),
-                    border = BorderStroke(1.dp, Color(0xFF3F3F46)),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            RealStatMiniBox(
-                                label = stringResource(R.string.real_stats_video_views),
-                                value = uiState.totalAppVideoViews.toString(),
-                                icon = Icons.Rounded.Visibility,
-                                modifier = Modifier.weight(1f),
-                            )
-                            RealStatMiniBox(
-                                label = stringResource(R.string.real_stats_ad_views),
-                                value = uiState.totalAppAdViews.toString(),
-                                icon = Icons.Rounded.Tv,
-                                modifier = Modifier.weight(1f),
-                            )
-                            RealStatMiniBox(
-                                label = "Real Coins",
-                                value = "${uiState.userCoins}c",
-                                icon = Icons.Rounded.MonetizationOn,
-                                highlight = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        Text(
-                            text = stringResource(R.string.real_coin_rule_note),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = GoldHighlight,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-
-            // Video watching has no speed/daily limit.
-
-            // 5. APNI VIDEO BHEJO (Real WhatsApp video submission!)
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_send_own_video_card"),
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF141414)),
-                    border = BorderStroke(1.5.dp, Color(0xFF25D366)),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.send_own_video_subtitle),
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
-                        )
-                        Button(
-                            onClick = onOpenSubmitVideoPage,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp)
-                                .testTag("home_send_own_video_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White,
-                                contentColor = Color.Black,
-                            ),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.VideoCall,
-                                contentDescription = null,
-                                tint = Color.Black,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Text(
-                                text = "  ${stringResource(R.string.send_own_video_cta)}",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 6. REAL COMPANY AD SLOT (shows real company ad OR honest "Yaha Aapki Company ka Ad Aa Sakta Hai - Contact Karo")
-            item {
-                val activeAd = uiState.activeCompanyAd
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            if (activeAd != null) onWatchCompanyAd() else onOpenCompanyAdPage()
-                        }
-                        .testTag("home_company_ad_card"),
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1400)),
-                    border = BorderStroke(2.dp, GoldBright),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(Color(0xFF2B2000), Color(0xFF121212)),
-                                ),
-                            )
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(GoldBright),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Campaign,
-                                    contentDescription = null,
-                                    tint = Color.Black,
-                                    modifier = Modifier.size(28.dp),
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    text = activeAd?.companyName ?: stringResource(R.string.empty_ad_slot_title),
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        lineHeight = 19.sp,
-                                    ),
-                                    color = GoldHighlight,
-                                )
-                                Text(
-                                    text = activeAd?.tagline ?: stringResource(R.string.home_company_banner_sub),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Color.White,
-                                )
-                            }
-                        }
-
-                        if (activeAd != null) {
-                            Button(
-                                onClick = onWatchCompanyAd,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(50.dp)
-                                    .testTag("home_watch_real_ad_button"),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = GoldBright,
-                                    contentColor = Color.Black,
-                                ),
-                            ) {
-                                Text(
-                                    text = "Asli Ad Dekho (+${activeAd.rewardCoinsPerView} Coins)",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                )
-                            }
-                        } else {
-                            val bottomRewardedLabel = when {
-                                uiState.isInRewardedCooldown -> "Agla Ad ${uiState.rewardedCooldownRemainingSec}s baad khulega"
-                                uiState.isRewardedAdInProgress -> "Ad Load Ho Raha Hai..."
-                                else -> RewardsUiState.REWARDED_AD_BUTTON_LABEL
-                            }
-                            Button(
-                                onClick = onWatchRewardedAd,
-                                enabled = !uiState.isInRewardedCooldown &&
-                                    !uiState.isRewardedAdInProgress,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 50.dp)
-                                    .testTag("home_watch_rewarded_ad_button"),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = GoldBright,
-                                    contentColor = Color.Black,
-                                    disabledContainerColor = Color(0xFF27272A),
-                                    disabledContentColor = Color(0xFFD4D4D8),
-                                ),
-                            ) {
-                                Text(
-                                    text = bottomRewardedLabel,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2,
-                                )
-                            }
-                        }
-
-                        Text(
-                            text = "${stringResource(R.string.ad_30_percent_notice)}\n${stringResource(R.string.ad_upi_axl_instruction)}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = Color(0xFF86EFAC),
-                        )
-
-                        Button(
-                            onClick = { showAdChoiceDialog = true },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp)
-                                .testTag("home_company_ad_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White,
-                                contentColor = Color.Black,
-                            ),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Campaign,
-                                contentDescription = null,
-                                tint = Color.Black,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Text(
-                                text = "  ${stringResource(R.string.apna_ad_dalo_cta)}",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 7. REFERRAL, SHARE & INSTALL CARD
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_referral_install_card"),
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF141414)),
-                    border = BorderStroke(1.5.dp, Color(0xFF3F3F46)),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Button(
-                            onClick = onReferFriendWhatsApp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .testTag("home_refer_whatsapp_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = GoldBright,
-                                contentColor = Color.Black,
-                            ),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Share,
-                                contentDescription = null,
-                                tint = Color.Black,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Text(
-                                text = "  ${stringResource(R.string.refer_friend_cta)}",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                maxLines = 1,
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Button(
-                                onClick = onInstallAppDirect,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("home_install_app_button"),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color.White,
-                                    contentColor = Color.Black,
-                                ),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Download,
-                                    contentDescription = null,
-                                    tint = Color.Black,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    text = " ${stringResource(R.string.install_app_cta)}",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                    maxLines = 1,
-                                )
-                            }
-
-                            OutlinedButton(
-                                onClick = onShareAllApps,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("home_share_all_button"),
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.5.dp, Color.White),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Share,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    text = " Share App",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-
-                        Text(
-                            text = "Code: ${uiState.referralCode} • Shares: ${uiState.shareCount} • Ref: ${uiState.referralsCompletedCount}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFD1D5DB),
-                        )
-                    }
-                }
-            }
-
-            // 8. Search + Categories + Real Videos Section
-            item {
-                YoutubeStyleSearchBar(
-                    query = uiState.searchQuery,
-                    onQueryChange = onSearchQueryChange,
-                )
-            }
-
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(VideoCategory.entries) { category ->
-                        val selected = category == uiState.selectedCategory
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onSelectCategory(category) },
-                            label = {
-                                Text(
-                                    text = category.label,
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    ),
-                                )
-                            },
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("home_chip_${category.name.lowercase()}"),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Color.White,
-                                selectedLabelColor = Color.Black,
-                                containerColor = Color(0xFF1A1A1A),
-                                labelColor = Color.White,
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selected,
-                                borderColor = Color(0xFF3F3F46),
-                                selectedBorderColor = Color.Transparent,
-                            ),
-                        )
-                    }
-                }
-            }
-
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.videos_header),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    TextButton(
-                        onClick = onSeeAllVideos,
-                        modifier = Modifier.testTag("home_see_all_videos_button"),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.home_see_all),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = GoldHighlight,
-                        )
-                    }
-                }
-            }
-
-            if (filteredVideos.isEmpty()) {
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF141414)),
-                        border = BorderStroke(1.dp, Color(0xFF3F3F46)),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(18.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.empty_videos_title),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White,
-                                textAlign = TextAlign.Center,
-                            )
-                            Text(
-                                text = stringResource(R.string.empty_videos_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFD1D5DB),
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
-                }
-            } else {
-                filteredVideos.forEachIndexed { index, video ->
-                    item(key = "home_vid_${video.id}") {
+                var combinedIndex = 0
+                filteredOwnerVideos.forEach { video ->
+                    val adIndex = combinedIndex
+                    item(key = "home_owner_video_${video.id}") {
                         YouTubeVideoCard(
                             video = video,
                             isLiked = uiState.likedVideoIds.contains(video.id),
@@ -1199,53 +486,111 @@ fun HomeScreen(
                             bannerAdUnitId = uiState.admobBannerId,
                         )
                     }
-                        // Har 3 Video ke baad 1 Ad Video aaye!
-                        if ((index + 1) % 3 == 0) {
-                            item(key = "home_inline_ad_$index") {
-                                InlineFeedAdCard(
-                                    activeAd = uiState.activeCompanyAd,
-                                    onWatchAd = onWatchCompanyAd,
-                                    onWatchRewardedAd = onWatchRewardedAd,
-                                    onContactForAd = onOpenCompanyAdPage,
-                                )
+                    combinedIndex++
+                    if (combinedIndex % 3 == 0) {
+                        item(key = "home_owner_inline_ad_$adIndex") {
+                            InlineFeedAdCard(
+                                activeAd = uiState.activeCompanyAd,
+                                onWatchAd = onWatchCompanyAd,
+                                onWatchRewardedAd = onWatchRewardedAd,
+                                onContactForAd = onOpenCompanyAdPage,
+                            )
+                        }
+                    }
+                }
+
+                if (showDefaultFeed) {
+                    filteredFeedVideos.forEach { ytVideo ->
+                        val adIndex = combinedIndex
+                        item(key = "home_feed_yt_${ytVideo.videoId}") {
+                            YouTubeSearchResultCard(
+                                video = ytVideo,
+                                onClick = { onOpenYouTubeVideo(ytVideo) },
+                            )
+                        }
+                        combinedIndex++
+                        if (combinedIndex % 3 == 0) {
+                            item(key = "home_feed_inline_ad_$adIndex") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    InlineFeedAdCard(
+                                        activeAd = uiState.activeCompanyAd,
+                                        onWatchAd = onWatchCompanyAd,
+                                        onWatchRewardedAd = onWatchRewardedAd,
+                                        onContactForAd = onOpenCompanyAdPage,
+                                    )
+                                    AdMobBannerAdBar(bannerAdUnitId = uiState.admobBannerId)
+                                }
                             }
                         }
+                    }
                 }
 
-                item(key = "home_bottom_admob_banner") {
-                    AdMobBannerAdBar(
-                        bannerAdUnitId = uiState.admobBannerId,
-                    )
+                if (uiState.isLoadingMoreFeed) {
+                    item(key = "home_loading_more_feed") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp)
+                                .testTag("home_loading_more_feed"),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                color = GoldBright,
+                                strokeWidth = 2.5.dp,
+                            )
+                            Spacer(modifier = Modifier.size(10.dp))
+                            Text(
+                                text = "Aur videos aur ads load ho rahe hain…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFD1D5DB),
+                            )
+                        }
+                    }
+                } else if (!uiState.loadMoreErrorMessage.isNullOrBlank()) {
+                    item(key = "home_load_more_error") {
+                        YouTubeSearchMessageCard(
+                            message = uiState.loadMoreErrorMessage,
+                            isError = true,
+                            canRetry = true,
+                            onRetry = onRetryLoadMoreFeed,
+                            modifier = Modifier.testTag("home_load_more_error_card"),
+                        )
+                    }
                 }
-            }
-
-            // Honest footer
-            item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
+            } else if (uiState.isLoadingMoreFeed) {
+                item(key = "home_search_loading_more") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(vertical = 12.dp)
+                            .testTag("home_loading_more_feed"),
+                        horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Info,
-                            contentDescription = null,
-                            tint = GoldHighlight,
-                            modifier = Modifier.size(20.dp),
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            color = GoldBright,
+                            strokeWidth = 2.5.dp,
                         )
+                        Spacer(modifier = Modifier.size(10.dp))
                         Text(
-                            text = stringResource(R.string.home_demo_note),
+                            text = "Aur videos load ho rahe hain…",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = Color(0xFFD1D5DB),
                         )
                     }
+                }
+            } else if (!uiState.loadMoreErrorMessage.isNullOrBlank()) {
+                item(key = "home_search_load_more_error") {
+                    YouTubeSearchMessageCard(
+                        message = uiState.loadMoreErrorMessage,
+                        isError = true,
+                        canRetry = true,
+                        onRetry = onRetryLoadMoreFeed,
+                        modifier = Modifier.testTag("home_load_more_error_card"),
+                    )
                 }
             }
         }
@@ -1253,170 +598,117 @@ fun HomeScreen(
 }
 
 @Composable
-private fun RealStatMiniBox(
-    label: String,
-    value: String,
-    icon: ImageVector,
-    highlight: Boolean = false,
-    modifier: Modifier = Modifier,
+private fun AppSharePlatformsDialog(
+    onSelectPlatform: (SocialPlatform) -> Unit,
+    onShareAll: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (highlight) Color(0xFF2B2000) else Color(0xFF1E1E1E))
-            .padding(horizontal = 10.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF141414),
+        titleContentColor = Color.White,
+        textContentColor = Color(0xFFD1D5DB),
+        modifier = Modifier.testTag("home_share_platforms_dialog"),
+        title = {
+            Text(
+                text = stringResource(R.string.share_all_cta),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                color = GoldHighlight,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = stringResource(R.string.referral_rules_note),
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color(0xFF86EFAC),
+                )
+
+                SharePlatformButton(
+                    label = stringResource(R.string.share_whatsapp_cta),
+                    icon = Icons.Rounded.Share,
+                    containerColor = Color(0xFF25D366),
+                    contentColor = Color.Black,
+                    testTag = "share_dialog_whatsapp",
+                    onClick = { onSelectPlatform(SocialPlatform.WHATSAPP) },
+                )
+                SharePlatformButton(
+                    label = stringResource(R.string.share_facebook_cta),
+                    icon = Icons.Rounded.Public,
+                    containerColor = Color(0xFF1877F2),
+                    contentColor = Color.White,
+                    testTag = "share_dialog_facebook",
+                    onClick = { onSelectPlatform(SocialPlatform.FACEBOOK) },
+                )
+                SharePlatformButton(
+                    label = stringResource(R.string.share_instagram_cta),
+                    icon = Icons.Rounded.Campaign,
+                    containerColor = Color(0xFFE1306C),
+                    contentColor = Color.White,
+                    testTag = "share_dialog_instagram",
+                    onClick = { onSelectPlatform(SocialPlatform.INSTAGRAM) },
+                )
+                SharePlatformButton(
+                    label = stringResource(R.string.share_youtube_cta),
+                    icon = Icons.Rounded.Tv,
+                    containerColor = Color(0xFFFF0000),
+                    contentColor = Color.White,
+                    testTag = "share_dialog_youtube",
+                    onClick = { onSelectPlatform(SocialPlatform.YOUTUBE) },
+                )
+                SharePlatformButton(
+                    label = "Other Apps Me Share Karein",
+                    icon = Icons.Rounded.PlayCircle,
+                    containerColor = GoldBright,
+                    contentColor = Color.Black,
+                    testTag = "share_dialog_all_apps",
+                    onClick = onShareAll,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = stringResource(R.string.player_close),
+                    color = GoldHighlight,
+                )
+            }
+        },
+    )
+}
+
+@Composable
+private fun SharePlatformButton(
+    label: String,
+    icon: ImageVector,
+    containerColor: Color,
+    contentColor: Color,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = containerColor,
+            contentColor = contentColor,
+        ),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .testTag(testTag),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (highlight) GoldHighlight else Color.White,
             modifier = Modifier.size(18.dp),
         )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-            color = if (highlight) GoldHighlight else Color.White,
-            maxLines = 1,
-        )
+        Spacer(modifier = Modifier.size(8.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFFD1D5DB),
-            textAlign = TextAlign.Center,
-            maxLines = 2,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
-
-@Composable
-fun VideoRewardCard(
-    video: VideoItem,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .testTag("video_card_${video.id}"),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (video.isWatched) EmeraldBright.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(112.dp)
-                    .aspectRatio(4f / 3f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.Black),
-            ) {
-                val thumb = video.thumbnailRes
-                if (thumb != null) {
-                    Image(
-                        painter = painterResource(id = thumb),
-                        contentDescription = video.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(GoldBright),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(R.string.cd_play_video),
-                        tint = Color.Black,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Surface(color = Color(0xFF262626), shape = RoundedCornerShape(6.dp)) {
-                        Text(
-                            text = video.category.label,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                    if (video.isWatched) {
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = stringResource(R.string.videos_watched),
-                            tint = EmeraldBright,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-
-                Text(
-                    text = video.title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-
-                Text(
-                    text = video.artistOrHero,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFD1D5DB),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Surface(color = Color(0xFF262626), shape = RoundedCornerShape(50)) {
-                            Text(
-                                text = "${video.viewCount} Views",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = GoldHighlight,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                        }
-                        Text(
-                            text = if (video.isWatched) stringResource(R.string.videos_watched) else stringResource(R.string.videos_watch_now),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White,
-                        )
-                    }
-                    Text(
-                        text = "Is Video ko dekhne par +${video.rewardCoins} Coin milenge",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color(0xFF86EFAC),
-                        maxLines = 2,
-                    )
-                }
-            }
-        }
-    }

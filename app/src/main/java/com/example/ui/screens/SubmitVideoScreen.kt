@@ -138,7 +138,7 @@ fun SubmitVideoScreen(
                     color = Color.White,
                 )
                 Text(
-                    text = "Malik YES dabayega tabhi Video sabko dikhegi",
+                    text = "Owner YES dabayega tabhi Video sabko dikhegi",
                     style = MaterialTheme.typography.labelSmall,
                     color = GoldHighlight,
                 )
@@ -345,7 +345,7 @@ fun SubmitVideoScreen(
                                             tint = Color(0xFF4ADE80),
                                         )
                                         Text(
-                                            text = "Request Malik ke paas Pending list me bhej di gayi hai! Malik YES dabayega tabhi sabko dikhegi.",
+                                            text = "Request Owner ke paas Pending list me bhej di gayi hai! Owner YES dabayega tabhi sabko dikhegi.",
                                             color = Color.White,
                                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                                         )
@@ -377,7 +377,7 @@ fun SubmitVideoScreen(
                                                 mediaUri = selectedVideoUri,
                                             )
                                             submittedSuccess = true
-                                            onShowMessage("Video Malik approval ke liye bhej di gayi hai!")
+                                            onShowMessage("Video Owner approval ke liye bhej di gayi hai!")
                                         }
                                     }
                                 },
@@ -398,7 +398,7 @@ fun SubmitVideoScreen(
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Text(
-                                    text = "  Malik Ko Video Bhejo",
+                                    text = "  Owner Ko Video Bhejo",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                                 )
                             }

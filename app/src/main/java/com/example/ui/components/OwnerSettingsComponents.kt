@@ -107,10 +107,11 @@ private fun rememberSevenTapHandler(onUnlocked: () -> Unit): () -> Unit {
 @Composable
 fun SettingsDialog(
     accountLabel: String,
-    onOpenOwnerPinPrompt: () -> Unit,
+    isVerifiedOwner: Boolean = false,
+    onOpenOwnerControl: () -> Unit = {},
+    onOpenOwnerPinPrompt: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
-    val versionSevenTap = rememberSevenTapHandler(onUnlocked = onOpenOwnerPinPrompt)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -164,7 +165,36 @@ fun SettingsDialog(
 
                 OwnerContactCtaButton(buttonTestTag = "settings_contact_button")
 
-                // Ordinary App Version row — 7 taps triggers hidden Owner PIN dialog
+                if (isVerifiedOwner) {
+                    Button(
+                        onClick = {
+                            onDismiss()
+                            onOpenOwnerControl()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = GoldBright,
+                            contentColor = Color.Black,
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_owner_control_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.owner_panel_title),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        )
+                    }
+                }
+
+                // App Version row (plain info row — Owner Control is visible ONLY for verified Owner email)
                 Surface(
                     color = Color(0xFF1F1F1F),
                     shape = RoundedCornerShape(12.dp),
@@ -173,11 +203,6 @@ fun SettingsDialog(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = versionSevenTap,
-                        )
                         .testTag("settings_version_row"),
                 ) {
                     Row(
@@ -446,7 +471,7 @@ fun OwnerControlPanelDialog(
                 }
 
                 Text(
-                    text = "Firestore: app_settings/config → app_enabled",
+                    text = "Remote App Control (Server Synced)",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                     color = Color(0xFF9CA3AF),
                 )

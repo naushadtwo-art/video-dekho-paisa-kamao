@@ -726,7 +726,7 @@ class ServerRewardsRepository(
         val path = "withdrawalRequests/$requestId"
         return try {
             if (!isVerifiedOwnerAdmin()) {
-                return Result.failure(SecurityException("Sirf verified Malik approve kar sakta hai"))
+                return Result.failure(SecurityException("Sirf verified Owner approve kar sakta hai"))
             }
             val newStatus = if (approve) WithdrawalStatus.APPROVED else WithdrawalStatus.REJECTED
             val batch = db.batch()
@@ -772,7 +772,7 @@ class ServerRewardsRepository(
         val path = "adminConfig/payout"
         return try {
             if (!isVerifiedOwnerAdmin()) {
-                return Result.failure(SecurityException("Sirf verified Malik account se save hoga"))
+                return Result.failure(SecurityException("Sirf verified Owner account se save hoga"))
             }
             val payload = mapOf(
                 "ownerName" to settings.ownerName.trim().take(100),
@@ -809,7 +809,7 @@ class ServerRewardsRepository(
         val path = "adminWithdrawals"
         return try {
             if (!isVerifiedOwnerAdmin()) {
-                return Result.failure(SecurityException("Sirf verified Malik withdraw kar sakta hai"))
+                return Result.failure(SecurityException("Sirf verified Owner withdraw kar sakta hai"))
             }
             val uid = requireUserId()
             require(amountRupees >= 1) { "Kamai ₹1 se zyada honi chahiye" }
@@ -1038,7 +1038,7 @@ class ServerRewardsRepository(
         val path = "realVideos"
         return try {
             if (!isVerifiedOwnerAdmin()) {
-                return Result.failure(SecurityException("Sirf verified Malik (naushadtwo@gmail.com) asli video add kar sakta hai."))
+                return Result.failure(SecurityException("Sirf verified Owner (naushadtwo@gmail.com) asli video add kar sakta hai."))
             }
             val cleanTitle = title.trim()
             val cleanUrl = videoUrl.trim()
@@ -1069,7 +1069,7 @@ class ServerRewardsRepository(
         val path = "realVideos/$videoId"
         return try {
             if (!isVerifiedOwnerAdmin()) {
-                return Result.failure(SecurityException("Sirf verified Malik video hata sakta hai."))
+                return Result.failure(SecurityException("Sirf verified Owner video hata sakta hai."))
             }
             db.collection("realVideos").document(videoId).delete().await()
             Result.success(Unit)
@@ -1091,7 +1091,7 @@ class ServerRewardsRepository(
         val path = "companyAds"
         return try {
             if (!isVerifiedOwnerAdmin()) {
-                return Result.failure(SecurityException("Sirf verified Malik company ad laga sakta hai."))
+                return Result.failure(SecurityException("Sirf verified Owner company ad laga sakta hai."))
             }
             val cleanName = companyName.trim()
             val cleanTag = tagline.trim()
@@ -1122,7 +1122,7 @@ class ServerRewardsRepository(
         val path = "companyAds/$adId"
         return try {
             if (!isVerifiedOwnerAdmin()) {
-                return Result.failure(SecurityException("Sirf verified Malik ad hata sakta hai."))
+                return Result.failure(SecurityException("Sirf verified Owner ad hata sakta hai."))
             }
             db.collection("companyAds").document(adId).delete().await()
             Result.success(Unit)
@@ -1522,7 +1522,7 @@ class ServerRewardsRepository(
         val path = "videoSubmissions/${item.id}"
         return try {
             if (!isVerifiedOwnerAdmin()) {
-                return Result.failure(SecurityException("Sirf verified Malik approve kar sakta hai"))
+                return Result.failure(SecurityException("Sirf verified Owner approve kar sakta hai"))
             }
             val newStatus = if (approve) SubmissionStatus.APPROVED else SubmissionStatus.REJECTED
             val batch = db.batch()
@@ -1561,7 +1561,7 @@ class ServerRewardsRepository(
         val path = "adSubmissions/${item.id}"
         return try {
             if (!isVerifiedOwnerAdmin()) {
-                return Result.failure(SecurityException("Sirf verified Malik approve kar sakta hai"))
+                return Result.failure(SecurityException("Sirf verified Owner approve kar sakta hai"))
             }
             val newStatus = if (approve) SubmissionStatus.APPROVED else SubmissionStatus.REJECTED
             val batch = db.batch()
@@ -1601,7 +1601,7 @@ class ServerRewardsRepository(
         val path = "adSubmissions/${item.id}"
         return try {
             if (!isVerifiedOwnerAdmin()) {
-                return Result.failure(SecurityException("Sirf verified Malik Fake UTR block kar sakta hai"))
+                return Result.failure(SecurityException("Sirf verified Owner Fake UTR block kar sakta hai"))
             }
             val batch = db.batch()
             batch.update(
@@ -1635,7 +1635,7 @@ class ServerRewardsRepository(
         val path = "realVideos/$videoId"
         return try {
             if (!isVerifiedOwnerAdmin()) {
-                return Result.failure(SecurityException("Sirf verified Malik band/chalu kar sakta hai"))
+                return Result.failure(SecurityException("Sirf verified Owner band/chalu kar sakta hai"))
             }
             db.collection("realVideos").document(videoId).update("active", active).await()
             Result.success(Unit)
@@ -1651,7 +1651,7 @@ class ServerRewardsRepository(
         val path = "companyAds/$adId"
         return try {
             if (!isVerifiedOwnerAdmin()) {
-                return Result.failure(SecurityException("Sirf verified Malik band/chalu kar sakta hai"))
+                return Result.failure(SecurityException("Sirf verified Owner band/chalu kar sakta hai"))
             }
             db.collection("companyAds").document(adId).update("active", active).await()
             Result.success(Unit)
@@ -1698,11 +1698,11 @@ class ServerRewardsRepository(
         )
     }
 
-    suspend fun setUserBlockedByAdmin(userId: String, blocked: Boolean, reason: String = "Malik dwara block kiya gaya"): Result<Unit> {
+    suspend fun setUserBlockedByAdmin(userId: String, blocked: Boolean, reason: String = "Owner dwara block kiya gaya"): Result<Unit> {
         val path = "users/$userId"
         return try {
             if (!isVerifiedOwnerAdmin()) {
-                return Result.failure(SecurityException("Sirf verified Malik user ko block kar sakta hai"))
+                return Result.failure(SecurityException("Sirf verified Owner user ko block kar sakta hai"))
             }
             db.collection("users").document(userId).update(
                 mapOf(

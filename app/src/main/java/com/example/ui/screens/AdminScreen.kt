@@ -1802,7 +1802,7 @@ private fun Malik7030BreakdownSection(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Text(
-                        text = "3. Total Meri Kamai",
+                        text = "3. Total Owner Kamai",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = GoldHighlight,
                     )

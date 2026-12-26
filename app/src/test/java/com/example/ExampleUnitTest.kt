@@ -125,5 +125,27 @@ class ExampleUnitTest {
     assertTrue(html.contains("<meta name=\"referrer\" content=\"strict-origin-when-cross-origin\">"))
     assertTrue(html.contains("https://www.youtube.com/embed/dQw4w9WgXcQ"))
     assertTrue(html.contains("origin=https%3A%2F%2Fcom.aistudio.videodekhopaisakamao.kxmpqr.app"))
+    assertTrue(html.contains("controls=1"))
+    assertTrue(html.contains("width=\"100%\""))
+    assertTrue(html.contains("height=\"100%\""))
+    assertTrue(html.contains("position: fixed"))
+    assertTrue(html.contains("onPlayerReady"))
+  }
+
+  @Test
+  fun shareAndFeedDefaults_matchReferralAndDefaultFeedPolicy() {
+    assertEquals(0, RewardsUiState.SHARE_REWARD_COINS)
+    assertEquals(50, RewardsUiState.REFERRAL_VIDEO_REWARD_COINS)
+
+    val defaultFeed = com.example.data.YouTubeSearchRepository.DEFAULT_FEED_VIDEOS
+    assertTrue(defaultFeed.size >= 4)
+    assertTrue(defaultFeed.all { com.example.data.YouTubeSearchRepository.isValidYouTubeVideoId(it.videoId) })
+
+    assertEquals(20, com.example.data.YouTubeSearchRepository.DEFAULT_MAX_RESULTS)
+    assertTrue(com.example.data.YouTubeApiConfig.isProxyConfigured())
+    assertEquals(
+      listOf("All", "Comedy", "Music", "News", "Cricket", "Movies"),
+      com.example.model.HomeFeedCategory.entries.map { it.label },
+    )
   }
 }

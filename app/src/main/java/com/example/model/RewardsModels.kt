@@ -23,6 +23,18 @@ enum class VideoCategory(val label: String) {
     ROMANCHAK("Romanchak"),
 }
 
+enum class HomeFeedCategory(
+    val label: String,
+    val searchQuery: String,
+) {
+    ALL("All", "trending hindi entertainment videos"),
+    COMEDY("Comedy", "hindi comedy funny show"),
+    MUSIC("Music", "new hindi bollywood music songs"),
+    NEWS("News", "hindi news live today india"),
+    CRICKET("Cricket", "cricket match highlights india"),
+    MOVIES("Movies", "hindi movie action comedy scene"),
+}
+
 private val BLOCKED_CONTENT_KEYWORDS = listOf(
     "bhakti", "puja", "pooja", "dharm", "aarti", "bhajan", "mantra", "mandir", "temple", "religious",
 )
@@ -388,6 +400,13 @@ data class RewardsUiState(
     val searchQuery: String = "",
     val youtubeSearchQuery: String = "",
     val youtubeSearchState: YouTubeSearchUiState = YouTubeSearchUiState.Idle,
+    val youtubeFeedVideos: List<YouTubeVideoResult> = com.example.data.YouTubeSearchRepository.DEFAULT_FEED_VIDEOS,
+    val youtubeNextPageToken: String = "",
+    val selectedHomeFeedCategory: HomeFeedCategory = HomeFeedCategory.ALL,
+    val isInitialFeedLoading: Boolean = false,
+    val isLoadingMoreFeed: Boolean = false,
+    val feedErrorMessage: String? = null,
+    val loadMoreErrorMessage: String? = null,
     val activeYouTubeVideo: YouTubeVideoResult? = null,
     val selectedCategory: VideoCategory = VideoCategory.ALL,
     val activeVideo: VideoItem? = null,
@@ -443,7 +462,7 @@ data class RewardsUiState(
         const val REWARDED_AD_UNAVAILABLE_MESSAGE = "Ad abhi nahi aaya, thodi der baad try karo"
         const val VIDEO_WATCH_REWARD_COINS = 30
         const val ADMOB_ESTIMATED_OWNER_RUPEES_PER_AD = 7
-        const val SHARE_REWARD_COINS = 5
+        const val SHARE_REWARD_COINS = 0
         const val REFERRAL_VIDEO_REWARD_COINS = 50
     }
 }

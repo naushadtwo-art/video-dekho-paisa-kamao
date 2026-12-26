@@ -20,19 +20,23 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PlayCircle
-import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayCircle
-import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -157,22 +161,10 @@ private val destinations = listOf(
         unselectedIcon = Icons.Outlined.PlayCircle,
     ),
     NavDestination(
-        tab = MainTab.TASKS,
-        labelRes = R.string.nav_tasks,
-        selectedIcon = Icons.Rounded.TaskAlt,
-        unselectedIcon = Icons.Outlined.TaskAlt,
-    ),
-    NavDestination(
         tab = MainTab.WALLET,
         labelRes = R.string.nav_wallet,
         selectedIcon = Icons.Rounded.AccountBalanceWallet,
         unselectedIcon = Icons.Outlined.AccountBalanceWallet,
-    ),
-    NavDestination(
-        tab = MainTab.ADMIN,
-        labelRes = R.string.nav_admin,
-        selectedIcon = Icons.Rounded.AdminPanelSettings,
-        unselectedIcon = Icons.Outlined.AdminPanelSettings,
     ),
 )
 
@@ -207,6 +199,7 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
         ),
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val homeListState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }
     val isOnline by ConnectivityObserver.observeOnlineStatus(context)
         .collectAsStateWithLifecycle(initialValue = ConnectivityObserver.isCurrentlyOnline(context))
@@ -230,7 +223,10 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
     }
 
     var currentUser by remember { mutableStateOf(safeCurrentUser(context)) }
+    val isVerifiedOwner = currentUser?.email?.trim().equals(ServerRewardsRepository.ADMIN_EMAIL, ignoreCase = true)
+    var guestModeSkippedLogin by rememberSaveable { mutableStateOf(false) }
     var showLoginPromptForWithdrawal by remember { mutableStateOf(false) }
+    var showOwnerAdminScreen by rememberSaveable { mutableStateOf(false) }
     var showCompanyAdPage by rememberSaveable { mutableStateOf(false) }
     var showBrandPartnerPage by rememberSaveable { mutableStateOf(false) }
     var showSubmitVideoPage by rememberSaveable { mutableStateOf(false) }
@@ -240,7 +236,7 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
     var showOwnerPinDialog by rememberSaveable { mutableStateOf(false) }
     var showOwnerControlDialog by rememberSaveable { mutableStateOf(false) }
 
-    // Track Firebase Auth state changes cleanly
+    // Track Verified Account Auth state changes cleanly
     DisposableEffect(firebaseReady) {
         if (!firebaseReady) return@DisposableEffect onDispose {}
         val auth = runCatching { Firebase.auth }.getOrNull() ?: return@DisposableEffect onDispose {}
@@ -256,12 +252,18 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
     }
 
     // Sync server user ID profile once signed in with Google; open Home page directly
-    LaunchedEffect(currentUser?.uid) {
+    LaunchedEffect(currentUser?.uid, isVerifiedOwner) {
+        if (!isVerifiedOwner) {
+            showOwnerAdminScreen = false
+            showOwnerControlDialog = false
+        }
         if (currentUser != null) {
+            guestModeSkippedLogin = false
             showLoginPromptForWithdrawal = false
             viewModel.onLoginCompletedOpenHome()
             viewModel.onAuthenticatedSessionStarted()
         } else {
+            showOwnerAdminScreen = false
             showCompanyAdPage = false
             showBrandPartnerPage = false
             showSubmitVideoPage = false
@@ -317,10 +319,26 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
         // Blocked while app is globally disabled via Firestore app_settings/config
     }
 
+    val activeYouTubeVideo = uiState.activeYouTubeVideo
+
     Box(modifier = Modifier.fillMaxSize()) {
         if (!uiState.isAppEnabled) {
             AppDisabledScreen(
                 onOpenOwnerPinPrompt = { showOwnerPinDialog = true },
+            )
+        } else if (activeYouTubeVideo != null) {
+            val relatedYouTubeVideos = (uiState.youtubeSearchState as? YouTubeSearchUiState.Success)
+                ?.videos
+                .orEmpty()
+                .ifEmpty { uiState.youtubeFeedVideos }
+            YouTubePlayerOverlay(
+                video = activeYouTubeVideo,
+                relatedVideos = relatedYouTubeVideos,
+                userCoins = uiState.userCoins,
+                onSelectVideo = viewModel::openYouTubeVideo,
+                onAwardWatchCoinStep = viewModel::awardYouTubeWatchCoins,
+                onSessionFinished = viewModel::finishYouTubeWatchSession,
+                onClose = viewModel::closeYouTubePlayer,
             )
         } else {
             Crossfade(
@@ -360,17 +378,22 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                         )
                     }
 
-                    // Google Sign-In Gate (straight to Home page with video search after login)
-                    currentUser == null || showLoginPromptForWithdrawal -> {
+                    // Google Sign-In Gate (with small "Abhi Nahi, Pehle Video Dekho" guest option)
+                    (currentUser == null && !guestModeSkippedLogin) || showLoginPromptForWithdrawal -> {
                         AuthGateScreen(
-                            allowDismiss = false,
+                            allowDismiss = showLoginPromptForWithdrawal && guestModeSkippedLogin && currentUser == null,
                             onAuthSuccess = {
                                 currentUser = safeCurrentUser(context)
+                                guestModeSkippedLogin = false
                                 showLoginPromptForWithdrawal = false
                                 viewModel.onLoginCompletedOpenHome()
                             },
-                            onDismiss = {},
-                            onOpenSettings = { showSettingsDialog = true },
+                            onDismiss = { showLoginPromptForWithdrawal = false },
+                            onSkipForNow = {
+                                guestModeSkippedLogin = true
+                                showLoginPromptForWithdrawal = false
+                                viewModel.onLoginCompletedOpenHome()
+                            },
                         )
                     }
 
@@ -387,8 +410,9 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
 
             else -> androidx.compose.runtime.key(currentUser?.uid) {
                 BackHandler(
-                    enabled = showCompanyAdPage || showBrandPartnerPage || showSubmitVideoPage || showPromotionPage,
+                    enabled = (isVerifiedOwner && showOwnerAdminScreen) || showCompanyAdPage || showBrandPartnerPage || showSubmitVideoPage || showPromotionPage,
                 ) {
+                    showOwnerAdminScreen = false
                     showCompanyAdPage = false
                     showBrandPartnerPage = false
                     showSubmitVideoPage = false
@@ -396,13 +420,13 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                 }
 
                 BackHandler(
-                    enabled = !showCompanyAdPage && !showBrandPartnerPage && !showSubmitVideoPage && !showPromotionPage && uiState.selectedTab != MainTab.HOME,
+                    enabled = !(isVerifiedOwner && showOwnerAdminScreen) && !showCompanyAdPage && !showBrandPartnerPage && !showSubmitVideoPage && !showPromotionPage && uiState.selectedTab != MainTab.HOME,
                 ) {
                     viewModel.selectTab(MainTab.HOME)
                 }
 
                 BackHandler(
-                    enabled = !showCompanyAdPage && !showBrandPartnerPage && !showSubmitVideoPage && !showPromotionPage && uiState.selectedTab == MainTab.HOME,
+                    enabled = !(isVerifiedOwner && showOwnerAdminScreen) && !showCompanyAdPage && !showBrandPartnerPage && !showSubmitVideoPage && !showPromotionPage && uiState.selectedTab == MainTab.HOME,
                 ) {
                     val now = System.currentTimeMillis()
                     if (now - lastBackPressMs <= 2000L) {
@@ -421,7 +445,7 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                         containerColor = MaterialTheme.colorScheme.background,
                         contentWindowInsets = WindowInsets(0, 0, 0, 0),
                         bottomBar = {
-                            if (!useNavRail && !showCompanyAdPage && !showBrandPartnerPage && !showSubmitVideoPage && !showPromotionPage) {
+                            if (!useNavRail && !(isVerifiedOwner && showOwnerAdminScreen) && !showCompanyAdPage && !showBrandPartnerPage && !showSubmitVideoPage && !showPromotionPage) {
                                 Column(
                                     modifier = Modifier
                                         .background(Color.Black)
@@ -464,7 +488,131 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                                 .fillMaxSize()
                                 .padding(innerPadding),
                         ) {
-                            if (showPromotionPage) {
+                            if (isVerifiedOwner && showOwnerAdminScreen) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black)
+                                        .statusBarsPadding(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(Color(0xFF141414))
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        IconButton(
+                                            onClick = { showOwnerAdminScreen = false },
+                                            modifier = Modifier.testTag("owner_admin_back_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                                contentDescription = stringResource(R.string.cd_back),
+                                                tint = Color.White,
+                                            )
+                                        }
+                                        Text(
+                                            text = stringResource(R.string.owner_panel_title),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = Color.White,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                viewModel.clearOwnerPanelFeedback()
+                                                showOwnerControlDialog = true
+                                            },
+                                            modifier = Modifier.testTag("owner_admin_app_switch_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Lock,
+                                                contentDescription = null,
+                                                tint = GoldBright,
+                                            )
+                                            Spacer(modifier = Modifier.padding(2.dp))
+                                            Text(
+                                                text = "App ON/OFF",
+                                                color = GoldBright,
+                                            )
+                                        }
+                                    }
+                                    AdminScreen(
+                                        adminState = uiState.adminState,
+                                        realVideos = uiState.adminState.allVideosForAdmin.ifEmpty { uiState.videos },
+                                        companyAds = uiState.companyAds,
+                                        admobBannerId = uiState.admobBannerId,
+                                        admobInterstitialId = uiState.admobInterstitialId,
+                                        admobRewardedId = uiState.admobRewardedId,
+                                        onSaveAdMobIds = viewModel::updateAdMobIds,
+                                        onSetupPin = viewModel::setupAdminPin,
+                                        onUnlockWithPin = viewModel::unlockAdminWithPin,
+                                        onLockPanel = viewModel::lockAdminPanel,
+                                        onSaveSettings = viewModel::saveAdminPayoutSettings,
+                                        onWithdrawClick = {
+                                            requireSignInThenRun { viewModel.withdrawAdminEarnings() }
+                                        },
+                                        onApproveUserRequest = { req ->
+                                            viewModel.approveUserWithdrawalRequest(req.id, req.userId)
+                                        },
+                                        onRejectUserRequest = { req ->
+                                            viewModel.rejectUserWithdrawalRequest(req.id, req.userId)
+                                        },
+                                        onAddRealVideo = { title, artist, category, url ->
+                                            requireSignInThenRun {
+                                                viewModel.publishRealVideo(title, artist, category, url)
+                                            }
+                                        },
+                                        onDeleteRealVideo = { videoId ->
+                                            requireSignInThenRun {
+                                                viewModel.deleteRealVideo(videoId)
+                                            }
+                                        },
+                                        onToggleVideoActive = { videoId, active ->
+                                            requireSignInThenRun {
+                                                viewModel.toggleRealVideoActive(videoId, active)
+                                            }
+                                        },
+                                        onPublishCompanyAd = { name, tagline, contact, plan, coins ->
+                                            requireSignInThenRun {
+                                                viewModel.publishRealCompanyAd(name, tagline, contact, plan, coins)
+                                            }
+                                        },
+                                        onDeleteCompanyAd = { adId ->
+                                            requireSignInThenRun {
+                                                viewModel.deleteRealCompanyAd(adId)
+                                            }
+                                        },
+                                        onToggleAdActive = { adId, active ->
+                                            requireSignInThenRun {
+                                                viewModel.toggleCompanyAdActive(adId, active)
+                                            }
+                                        },
+                                        onReviewVideoSubmission = { item, approve ->
+                                            requireSignInThenRun {
+                                                viewModel.reviewVideoSubmission(item, approve)
+                                            }
+                                        },
+                                        onReviewAdSubmission = { item, approve ->
+                                            requireSignInThenRun {
+                                                viewModel.reviewAdSubmission(item, approve)
+                                            }
+                                        },
+                                        onMarkFakeUtrAd = { item ->
+                                            requireSignInThenRun {
+                                                viewModel.markFakeUtrAd(item)
+                                            }
+                                        },
+                                        onToggleUserBlocked = { userId, blocked ->
+                                            requireSignInThenRun {
+                                                viewModel.toggleUserBlocked(userId, blocked)
+                                            }
+                                        },
+                                        onDismissWithdrawalBanner = viewModel::clearAdminWithdrawalBanner,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            } else if (showPromotionPage) {
                                 PromotionScreen(
                                     referralCode = uiState.referralCode,
                                     shareCount = uiState.shareCount,
@@ -561,7 +709,8 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                                     BrandHeaderBar(
                                         balanceCoins = uiState.userCoins,
                                         onWalletClick = { viewModel.selectTab(MainTab.WALLET) },
-                                        onMeriKamaiClick = { viewModel.selectTab(MainTab.ADMIN) },
+                                        isLoggedIn = currentUser != null,
+                                        onLoginClick = { showLoginPromptForWithdrawal = true },
                                         onSettingsClick = { showSettingsDialog = true },
                                     )
                                 }
@@ -644,6 +793,11 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                                             onYouTubeSearchSubmit = { viewModel.searchYouTubeVideos() },
                                             onYouTubeSearchClear = viewModel::clearYouTubeSearch,
                                             onOpenYouTubeVideo = viewModel::openYouTubeVideo,
+                                            onLoadMoreVideos = { viewModel.loadMoreFeedVideos() },
+                                            onSelectHomeCategory = viewModel::selectHomeFeedCategory,
+                                            onRetryFeed = viewModel::retryFeedLoad,
+                                            onRetryLoadMoreFeed = { viewModel.loadMoreFeedVideos(forceRetry = true) },
+                                            listState = homeListState,
                                         )
 
                                         MainTab.VIDEOS -> VideosScreen(
@@ -683,12 +837,10 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                                             onWatchRewardedAd = watchRewardedAd,
                                             onOpenCompanyAdPage = { showCompanyAdPage = true },
                                             onOpenSubmitVideoPage = { showSubmitVideoPage = true },
-                                        )
-
-                                        MainTab.TASKS -> TasksScreen(
-                                            uiState = uiState,
-                                            onClaimTask = viewModel::claimTaskReward,
-                                            onNavigateToTab = viewModel::selectTab,
+                                            onYouTubeSearchQueryChange = viewModel::updateYouTubeSearchQuery,
+                                            onYouTubeSearchSubmit = { viewModel.searchYouTubeVideos() },
+                                            onYouTubeSearchClear = viewModel::clearYouTubeSearch,
+                                            onOpenYouTubeVideo = viewModel::openYouTubeVideo,
                                         )
 
                                         MainTab.WALLET -> WalletScreen(
@@ -700,82 +852,43 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                                             },
                                             loggedInAccountLabel = formatLoggedInAccountLabel(currentUser),
                                             onSignOutClick = {
-                                                signOutUser(credentialManager, scope) { currentUser = null }
+                                                if (currentUser != null) {
+                                                    signOutUser(credentialManager, scope) { currentUser = null }
+                                                } else {
+                                                    showLoginPromptForWithdrawal = true
+                                                }
                                             },
                                         )
 
-                                        MainTab.ADMIN -> AdminScreen(
-                                            adminState = uiState.adminState,
-                                            realVideos = uiState.adminState.allVideosForAdmin.ifEmpty { uiState.videos },
-                                            companyAds = uiState.companyAds,
-                                            admobBannerId = uiState.admobBannerId,
-                                            admobInterstitialId = uiState.admobInterstitialId,
-                                            admobRewardedId = uiState.admobRewardedId,
-                                            onSaveAdMobIds = viewModel::updateAdMobIds,
-                                            onSetupPin = viewModel::setupAdminPin,
-                                            onUnlockWithPin = viewModel::unlockAdminWithPin,
-                                            onLockPanel = viewModel::lockAdminPanel,
-                                            onSaveSettings = viewModel::saveAdminPayoutSettings,
-                                            onWithdrawClick = {
-                                                requireSignInThenRun { viewModel.withdrawAdminEarnings() }
+                                        else -> HomeScreen(
+                                            uiState = uiState,
+                                            onSearchQueryChange = viewModel::updateSearchQuery,
+                                            onWatchCompanyAd = viewModel::launchCompanyAdManually,
+                                            onWatchRewardedAd = watchRewardedAd,
+                                            onShareAllApps = {
+                                                val ok = ShareAndInstallHelper.shareToAllApps(context, uiState.referralCode)
+                                                if (ok) viewModel.onAppSharedReward("Social Share")
                                             },
-                                            onApproveUserRequest = { req ->
-                                                viewModel.approveUserWithdrawalRequest(req.id, req.userId)
+                                            onWatchVideo = watchVideoWithInterstitial,
+                                            onToggleLikeVideo = viewModel::toggleLikeVideo,
+                                            onToggleSubscribeChannel = viewModel::toggleSubscribeChannel,
+                                            onShareVideo = { video ->
+                                                ShareAndInstallHelper.shareVideo(
+                                                    context = context,
+                                                    videoTitle = video.title,
+                                                    videoUrl = video.videoUrl,
+                                                    referralCode = uiState.referralCode,
+                                                )
                                             },
-                                            onRejectUserRequest = { req ->
-                                                viewModel.rejectUserWithdrawalRequest(req.id, req.userId)
-                                            },
-                                            onAddRealVideo = { title, artist, category, url ->
-                                                requireSignInThenRun {
-                                                    viewModel.publishRealVideo(title, artist, category, url)
-                                                }
-                                            },
-                                            onDeleteRealVideo = { videoId ->
-                                                requireSignInThenRun {
-                                                    viewModel.deleteRealVideo(videoId)
-                                                }
-                                            },
-                                            onToggleVideoActive = { videoId, active ->
-                                                requireSignInThenRun {
-                                                    viewModel.toggleRealVideoActive(videoId, active)
-                                                }
-                                            },
-                                            onPublishCompanyAd = { name, tagline, contact, plan, coins ->
-                                                requireSignInThenRun {
-                                                    viewModel.publishRealCompanyAd(name, tagline, contact, plan, coins)
-                                                }
-                                            },
-                                            onDeleteCompanyAd = { adId ->
-                                                requireSignInThenRun {
-                                                    viewModel.deleteRealCompanyAd(adId)
-                                                }
-                                            },
-                                            onToggleAdActive = { adId, active ->
-                                                requireSignInThenRun {
-                                                    viewModel.toggleCompanyAdActive(adId, active)
-                                                }
-                                            },
-                                            onReviewVideoSubmission = { item, approve ->
-                                                requireSignInThenRun {
-                                                    viewModel.reviewVideoSubmission(item, approve)
-                                                }
-                                            },
-                                            onReviewAdSubmission = { item, approve ->
-                                                requireSignInThenRun {
-                                                    viewModel.reviewAdSubmission(item, approve)
-                                                }
-                                            },
-                                            onMarkFakeUtrAd = { item ->
-                                                requireSignInThenRun {
-                                                    viewModel.markFakeUtrAd(item)
-                                                }
-                                            },
-                                            onToggleUserBlocked = { userId, blocked ->
-                                                requireSignInThenRun {
-                                                    viewModel.toggleUserBlocked(userId, blocked)
-                                                }
-                                            },
-                                            onDismissWithdrawalBanner = viewModel::clearAdminWithdrawalBanner,
+                                            onShowMessage = viewModel::showInfoToast,
+                                            onSharedPromoReward = { channel -> viewModel.onAppSharedReward(channel) },
+                                            onOpenComments = viewModel::openCommentsForVideo,
+                                            onYouTubeSearchQueryChange = viewModel::updateYouTubeSearchQuery,
+                                            onYouTubeSearchSubmit = { viewModel.searchYouTubeVideos() },
+                                            onYouTubeSearchClear = viewModel::clearYouTubeSearch,
+                                            onOpenYouTubeVideo = viewModel::openYouTubeVideo,
+                                            onLoadMoreVideos = viewModel::loadMoreFeedVideos,
+                                            listState = homeListState,
                                         )
                                     }
                             }
@@ -787,22 +900,6 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
         }
     }
     }
-    }
-
-    val activeYouTubeVideo = uiState.activeYouTubeVideo
-    if (uiState.isAppEnabled && activeYouTubeVideo != null) {
-        val relatedYouTubeVideos = (uiState.youtubeSearchState as? YouTubeSearchUiState.Success)
-            ?.videos
-            .orEmpty()
-        YouTubePlayerOverlay(
-            video = activeYouTubeVideo,
-            relatedVideos = relatedYouTubeVideos,
-            userCoins = uiState.userCoins,
-            onSelectVideo = viewModel::openYouTubeVideo,
-            onAwardWatchCoinStep = viewModel::awardYouTubeWatchCoins,
-            onSessionFinished = viewModel::finishYouTubeWatchSession,
-            onClose = viewModel::closeYouTubePlayer,
-        )
     }
 
     SnackbarHost(
@@ -861,9 +958,10 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
     if (uiState.isAppEnabled && showSettingsDialog) {
         SettingsDialog(
             accountLabel = formatLoggedInAccountLabel(currentUser),
-            onOpenOwnerPinPrompt = {
+            isVerifiedOwner = isVerifiedOwner,
+            onOpenOwnerControl = {
                 showSettingsDialog = false
-                showOwnerPinDialog = true
+                showOwnerAdminScreen = true
             },
             onDismiss = { showSettingsDialog = false },
         )

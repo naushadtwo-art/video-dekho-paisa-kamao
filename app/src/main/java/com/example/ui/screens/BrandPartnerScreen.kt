@@ -277,7 +277,7 @@ fun BrandPartnerScreen(
                                 val ok = ShareAndInstallHelper.openOwnerEmail(
                                     context = context,
                                     subject = "Brand Ad Inquiry: ${selectedPkg.title} ($parsedDays Din)",
-                                    body = "Namaste Malik,\nMujhe '${selectedPkg.title} (₹${selectedPkg.ratePerDay}/Din)' $parsedDays din ke liye chahiye.\nTotal Estimate: ₹$totalEstimate\n\nBrand ka Naam: ${brandName.trim()}\nMobile Number: ${mobileNumber.trim()}",
+                                    body = "Namaste Owner,\nMujhe '${selectedPkg.title} (₹${selectedPkg.ratePerDay}/Din)' $parsedDays din ke liye chahiye.\nTotal Estimate: ₹$totalEstimate\n\nBrand ka Naam: ${brandName.trim()}\nMobile Number: ${mobileNumber.trim()}",
                                 )
                                 if (!ok) {
                                     onShowMessage("Email app nahi mila. Email: ${ShareAndInstallHelper.OWNER_EMAIL}")
@@ -441,7 +441,7 @@ fun BrandPartnerScreen(
                                             tint = Color(0xFF4ADE80),
                                         )
                                         Text(
-                                            text = "Brand request Malik ke WhatsApp aur Approval panel me bhej di gayi!",
+                                            text = "Brand request Owner ke WhatsApp aur Approval panel me bhej di gayi!",
                                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                                             color = Color.White,
                                         )

@@ -127,7 +127,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `auth gate renders only google login button and excludes phone otp`() {
+  fun `auth gate renders google login and skip watch videos option without phone otp`() {
     composeTestRule.setContent {
       VideoDekhoTheme {
         AuthGateScreen(
@@ -140,6 +140,10 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("auth_gate_screen").assertIsDisplayed()
     composeTestRule.onNodeWithTag("google_sign_in_button").performScrollTo().assertIsDisplayed().assertIsEnabled()
     composeTestRule.onNodeWithText("Google se login karo", substring = false).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("auth_skip_watch_videos_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Abhi Nahi, Pehle Video Dekho", substring = false).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Firebase", substring = true, ignoreCase = true).assertDoesNotExist()
+    composeTestRule.onNodeWithTag("auth_settings_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("phone_number_input").assertDoesNotExist()
     composeTestRule.onNodeWithTag("send_otp_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("otp_code_input").assertDoesNotExist()
@@ -147,7 +151,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `home screen renders cleanly without fake boxes and stays interactive`() {
+  fun `home screen renders streamlined youtube feed with shorts ads and excludes removed banners`() {
     composeTestRule.setContent {
       VideoDekhoTheme {
         HomeScreen(
@@ -171,21 +175,31 @@ class ExampleRobolectricTest {
     }
 
     composeTestRule.onNodeWithTag("home_screen_list").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("home_big_rewarded_ad_button").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Unlimited Ad Dekho, Har Ad Par 20 Coin Lo", substring = false).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("home_youtube_search_input").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("home_share_app_small_button").assertIsDisplayed()
+    composeTestRule.onNodeWithText("App Share Karo, Coin Kamao", substring = false).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("shorts_ads_two_column_section").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("home_screen_list")
+      .performScrollToNode(hasTestTag("yt_search_result_M7lc1UVf-VE"))
+    composeTestRule.onNodeWithTag("yt_search_result_M7lc1UVf-VE").assertIsDisplayed()
+
+    // Disallowed banners/cards must not exist
+    composeTestRule.onNodeWithTag("home_big_rewarded_ad_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("home_top_install_card").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("home_owner_whatsapp_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("home_real_contact_card").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("home_real_stats_card").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("home_company_ad_card").assertDoesNotExist()
+    composeTestRule.onNodeWithText("ABHI DOWNLOAD KARO", substring = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("VIDEO DOWNLOAD KARO", substring = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("REAL APP HAI AI NAHI HAI", substring = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("Total Views", substring = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("Meri Kamai", substring = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("Malik", substring = true).assertDoesNotExist()
     composeTestRule.onNodeWithText("100 Coin = ₹1", substring = true).assertDoesNotExist()
     composeTestRule.onNodeWithText("Aaj ka limit khatm", substring = true).assertDoesNotExist()
-    composeTestRule.onNodeWithTag("home_cooldown_card").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("home_top_revenue_split_banner").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("home_real_phone_status_card").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("home_sample_video_notice_card").assertDoesNotExist()
     composeTestRule.onNodeWithText("8791502271", substring = true).assertDoesNotExist()
     composeTestRule.onNodeWithText("70-30", substring = true).assertDoesNotExist()
-    composeTestRule.onNodeWithText("500 Coin Bonus", substring = true).assertDoesNotExist()
-    composeTestRule.onNodeWithTag("home_screen_list")
-      .performScrollToNode(hasTestTag("home_owner_whatsapp_button"))
-    composeTestRule.onNodeWithTag("home_owner_whatsapp_button").assertIsDisplayed().performClick()
-    composeTestRule.onNodeWithTag("owner_contact_revealed_number").assertIsDisplayed()
   }
 
   @Test
@@ -307,117 +321,67 @@ class ExampleRobolectricTest {
         )
       }
     }
-    composeTestRule.onNodeWithTag("home_big_rewarded_ad_button").assertIsDisplayed().assertIsEnabled()
-    composeTestRule.onNodeWithText("Unlimited Ad Dekho, Har Ad Par 20 Coin Lo", substring = false).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("shorts_ads_two_column_section").assertIsDisplayed()
     composeTestRule.onNodeWithText("Aaj ka limit khatm", substring = true).assertDoesNotExist()
     composeTestRule.onNodeWithText("100 Coin = ₹1", substring = true).assertDoesNotExist()
   }
 
   @Test
-  fun `settings version 7 tap silent reject on wrong pin`() {
+  fun `settings dialog hides owner control and ignores 7 taps for non-owner users`() {
     composeTestRule.setContent {
       VideoDekhoTheme {
         var showSettings by remember { mutableStateOf(true) }
         var showPin by remember { mutableStateOf(false) }
-        var showOwnerPanel by remember { mutableStateOf(false) }
 
         if (showSettings) {
           SettingsDialog(
             accountLabel = "test@example.com",
-            onOpenOwnerPinPrompt = {
-              showSettings = false
-              showPin = true
-            },
+            isVerifiedOwner = false,
+            onOpenOwnerControl = {},
             onDismiss = { showSettings = false },
           )
         }
         if (showPin) {
           OwnerPinDialog(
-            onPinMatched = {
-              showPin = false
-              showOwnerPanel = true
-            },
+            onPinMatched = {},
             onDismiss = { showPin = false },
-          )
-        }
-        if (showOwnerPanel) {
-          OwnerControlPanelDialog(
-            isAppEnabled = true,
-            isUpdating = false,
-            feedbackMessage = null,
-            onToggleAppEnabled = {},
-            onDismiss = { showOwnerPanel = false },
           )
         }
       }
     }
 
     composeTestRule.onNodeWithTag("settings_dialog").assertIsDisplayed()
-    // Tapping 6 times must NOT open PIN prompt
-    repeat(6) {
+    composeTestRule.onNodeWithTag("settings_owner_control_button").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Firebase", substring = true, ignoreCase = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("Malik", substring = true, ignoreCase = true).assertDoesNotExist()
+
+    repeat(7) {
       composeTestRule.onNodeWithTag("settings_version_row").performClick()
     }
-    composeTestRule.onNodeWithTag("owner_pin_dialog").assertDoesNotExist()
-
-    // 7th tap opens PIN prompt
-    composeTestRule.onNodeWithTag("settings_version_row").performClick()
-    composeTestRule.onNodeWithTag("owner_pin_dialog").assertIsDisplayed()
-
-    // Wrong PIN closes silently without opening Owner panel
-    composeTestRule.onNodeWithTag("owner_pin_input").performTextInput("1234")
-    composeTestRule.onNodeWithTag("owner_pin_submit_button").performClick()
     composeTestRule.onNodeWithTag("owner_pin_dialog").assertDoesNotExist()
     composeTestRule.onNodeWithTag("owner_control_panel_dialog").assertDoesNotExist()
   }
 
   @Test
-  fun `settings version 7 tap opens owner control panel on exact pin 8791`() {
+  fun `settings dialog shows owner control button only for verified owner email`() {
+    var openedOwnerControl = false
     composeTestRule.setContent {
       VideoDekhoTheme {
         var showSettings by remember { mutableStateOf(true) }
-        var showPin by remember { mutableStateOf(false) }
-        var showOwnerPanel by remember { mutableStateOf(false) }
-        var enabled by remember { mutableStateOf(true) }
-
         if (showSettings) {
           SettingsDialog(
-            accountLabel = "test@example.com",
-            onOpenOwnerPinPrompt = {
-              showSettings = false
-              showPin = true
-            },
+            accountLabel = "naushadtwo@gmail.com",
+            isVerifiedOwner = true,
+            onOpenOwnerControl = { openedOwnerControl = true },
             onDismiss = { showSettings = false },
-          )
-        }
-        if (showPin) {
-          OwnerPinDialog(
-            onPinMatched = {
-              showPin = false
-              showOwnerPanel = true
-            },
-            onDismiss = { showPin = false },
-          )
-        }
-        if (showOwnerPanel) {
-          OwnerControlPanelDialog(
-            isAppEnabled = enabled,
-            isUpdating = false,
-            feedbackMessage = null,
-            onToggleAppEnabled = { enabled = it },
-            onDismiss = { showOwnerPanel = false },
           )
         }
       }
     }
 
-    repeat(7) {
-      composeTestRule.onNodeWithTag("settings_version_row").performClick()
-    }
-    composeTestRule.onNodeWithTag("owner_pin_dialog").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("owner_pin_input").performTextInput("8791")
-    composeTestRule.onNodeWithTag("owner_pin_submit_button").performClick()
-    composeTestRule.onNodeWithTag("owner_control_panel_dialog").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("owner_app_enabled_switch").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_owner_control_button").assertIsDisplayed().performClick()
+    assertTrue("Verified owner should be able to open Owner Control", openedOwnerControl)
   }
 
   @Test
@@ -666,6 +630,7 @@ class ExampleRobolectricTest {
   fun `youtube search repository parses json and maps api errors cleanly`() {
     val sampleJson = """
       {
+        "nextPageToken": "PAGE_TWO_TOKEN",
         "items": [
           {
             "id": { "videoId": "dQw4w9WgXcQ" },
@@ -686,7 +651,8 @@ class ExampleRobolectricTest {
       }
     """.trimIndent()
 
-    val parsed = com.example.data.YouTubeSearchRepository.parseSearchJson(sampleJson)
+    val (parsed, nextToken) = com.example.data.YouTubeSearchRepository.parseSearchPage(sampleJson)
+    assertEquals("PAGE_TWO_TOKEN", nextToken)
     assertEquals(1, parsed.size)
     assertEquals("dQw4w9WgXcQ", parsed.first().videoId)
     assertEquals("Comedy & Fun 'Show'", parsed.first().title)
@@ -705,5 +671,46 @@ class ExampleRobolectricTest {
       com.example.data.YouTubeSearchRepository.mapHttpErrorMessage(404, "not found")
         .contains("server", ignoreCase = true),
     )
+  }
+
+  @Test
+  fun `home screen renders all six category chips loading spinner and retry button`() {
+    var selectedCategory = com.example.model.HomeFeedCategory.ALL
+    var retried = false
+    composeTestRule.setContent {
+      VideoDekhoTheme {
+        HomeScreen(
+          uiState = RewardsUiState(
+            showSplash = false,
+            showAutoCompanyAd = false,
+            isInitialFeedLoading = false,
+            feedErrorMessage = "Network error",
+          ),
+          onSearchQueryChange = {},
+          onSelectCategory = {},
+          onWatchCompanyAd = {},
+          onWatchVideo = {},
+          onToggleLikeVideo = {},
+          onToggleSubscribeChannel = {},
+          onShareVideo = {},
+          onOpenComments = {},
+          onSelectHomeCategory = { selectedCategory = it },
+          onRetryFeed = { retried = true },
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("home_category_chips_row").assertIsDisplayed()
+    com.example.model.HomeFeedCategory.entries.forEach { cat ->
+      composeTestRule.onNodeWithTag("home_category_chip_${cat.name.lowercase()}").assertIsDisplayed()
+    }
+    composeTestRule.onNodeWithTag("home_category_chip_comedy").performClick()
+    assertEquals(com.example.model.HomeFeedCategory.COMEDY, selectedCategory)
+
+    composeTestRule.onNodeWithTag("home_screen_list")
+      .performScrollToNode(hasTestTag("yt_search_retry_button"))
+    composeTestRule.onNodeWithText("Dobara koshish karo", substring = false).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("yt_search_retry_button").performClick()
+    assertTrue("Retry callback should be invoked", retried)
   }
 }
