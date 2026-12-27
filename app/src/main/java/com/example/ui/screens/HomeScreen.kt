@@ -66,6 +66,7 @@ import com.example.model.YouTubeSearchUiState
 import com.example.model.YouTubeVideoResult
 import com.example.ui.components.AdMobBannerAdBar
 import com.example.ui.components.InlineFeedAdCard
+import com.example.ui.components.OwnerContactDialog
 import com.example.ui.components.ShortsAdsTwoColumnSection
 import com.example.ui.components.YouTubeHomeSearchBar
 import com.example.ui.components.YouTubeSearchLoadingCard
@@ -117,6 +118,7 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     var showSharePlatformDialog by remember { mutableStateOf(false) }
+    var showBrandContactDialog by remember { mutableStateOf(false) }
 
     val activeSearchText = uiState.youtubeSearchQuery.ifBlank { uiState.searchQuery }
     val cleanQuery = activeSearchText.trim().lowercase()
@@ -185,6 +187,13 @@ fun HomeScreen(
                 onShareAllApps()
             },
             onDismiss = { showSharePlatformDialog = false },
+        )
+    }
+
+    if (showBrandContactDialog) {
+        OwnerContactDialog(
+            prefillMessage = "Namaste, mujhe Video Dekho Paisa Kamao app me Brand Ads ya Trailers lagwane hain.",
+            onDismiss = { showBrandContactDialog = false },
         )
     }
 
@@ -318,6 +327,70 @@ fun HomeScreen(
                         ) {
                             Text(
                                 text = "Share",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = Color.Black,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 2b. Contact us for brand ads and trailers box
+            item(key = "home_brand_ads_trailers_box") {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { showBrandContactDialog = true }
+                        .testTag("home_brand_ads_trailers_contact_box"),
+                    color = Color(0xFF141414),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, GoldBright.copy(alpha = 0.75f)),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Campaign,
+                                contentDescription = null,
+                                tint = GoldBright,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.home_brand_ads_trailers_title),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = Color.White,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = stringResource(R.string.home_brand_ads_trailers_subtitle),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFD1D5DB),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Surface(
+                            color = Color(0xFF25D366),
+                            shape = RoundedCornerShape(50),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.home_brand_ads_trailers_cta),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                                 color = Color.Black,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),

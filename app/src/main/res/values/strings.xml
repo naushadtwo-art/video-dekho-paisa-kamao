@@ -167,6 +167,9 @@
     <string name="empty_ad_slot_subtitle">Abhi kisi asli Company ne Ad nahi diya hai. Koi nakli AI Ad nahi dikhaya ja raha.</string>
     <string name="empty_ad_contact_cta">APNA PRACHAR KARWAO</string>
     <string name="empty_ad_continue_cta">Skip Ad</string>
+    <string name="home_brand_ads_trailers_title">Contact us for brand ads and trailers</string>
+    <string name="home_brand_ads_trailers_subtitle">Brand Ads, Movie Trailers aur Promotion lagwane ke liye sampark karein</string>
+    <string name="home_brand_ads_trailers_cta">Contact</string>
     <string name="real_stats_video_views">Total Video Views</string>
     <string name="real_stats_ad_views">Total Ad Views</string>
     <string name="real_coin_rule_note">Ad aur Video dono dekhne par aapko Coins milte hain!</string>

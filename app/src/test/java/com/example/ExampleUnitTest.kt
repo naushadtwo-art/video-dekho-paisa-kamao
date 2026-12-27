@@ -148,4 +148,22 @@ class ExampleUnitTest {
       com.example.model.HomeFeedCategory.entries.map { it.label },
     )
   }
+
+  @Test
+  fun shareMessage_usesExactDownloadMessageWithoutInviteCode() {
+    val expectedUrl =
+      "https://github.com/naushadtwo-art/video-dekho-paisa-kamao/releases/download/v1.0/app-debug.apk"
+    assertEquals(expectedUrl, com.example.data.ShareAndInstallHelper.APP_SHARE_BASE_URL)
+    assertTrue(com.example.data.ShareAndInstallHelper.APP_SHARE_BASE_URL.endsWith(".apk"))
+    assertEquals(expectedUrl, com.example.data.ShareAndInstallHelper.buildReferralLink("VDPK9999"))
+
+    val expectedMessage =
+      "Video Dekho Paisa Kamao app download karo \uD83D\uDC47\n" +
+        "$expectedUrl\n" +
+        "Link dabao, download hoga, phir Install dabao. Agar Allow wala button aaye to use chalu karke peeche aana, phir Install dabana."
+    assertEquals(expectedMessage, com.example.data.ShareAndInstallHelper.buildShareMessage("VDPK9999"))
+    assertEquals(expectedMessage, com.example.data.ShareAndInstallHelper.buildPublishedShareMessage("VDPK9999"))
+    assertEquals(expectedMessage, com.example.data.PromoMediaGenerator.buildPromoShareText("VDPK9999"))
+    assertFalse(expectedMessage.contains("invite code", ignoreCase = true))
+  }
 }

@@ -23,22 +23,20 @@ import java.io.FileOutputStream
 
 object ShareAndInstallHelper {
 
-    const val APP_SHARE_BASE_URL = "https://ais-pre-lvaetgn72rp3pyihj3my4c-945204603820.asia-northeast1.run.app"
+    const val APP_SHARE_BASE_URL =
+        "https://github.com/naushadtwo-art/video-dekho-paisa-kamao/releases/download/v1.0/app-debug.apk"
     const val OWNER_CONTACT_NUMBER = "8791502271"
     const val OWNER_EMAIL = "naushadtwo@gmail.com"
 
-    fun buildReferralLink(referralCode: String): String =
-        "$APP_SHARE_BASE_URL?ref=${referralCode.trim()}"
+    fun buildReferralLink(referralCode: String): String = APP_SHARE_BASE_URL
 
-    fun buildShareMessage(referralCode: String): String {
-        val link = buildReferralLink(referralCode)
-        return "REAL APP HAI, 100% REAL LOG DEKHTE HAIN!\nVideo Dekho Paisa Kamao App - Video Dekho, Roz Paisa Kamao - $link"
-    }
+    fun buildShareMessage(referralCode: String): String =
+        "Video Dekho Paisa Kamao app download karo \uD83D\uDC47\n" +
+            "$APP_SHARE_BASE_URL\n" +
+            "Link dabao, download hoga, phir Install dabao. Agar Allow wala button aaye to use chalu karke peeche aana, phir Install dabana."
 
-    fun buildPublishedShareMessage(referralCode: String): String {
-        val link = buildReferralLink(referralCode)
-        return "REAL APP HAI, 100% REAL LOG DEKHTE HAIN!\nVideo Dekho Paisa Kamao App ab Online Live hai!\nWhatsApp, Facebook, Instagram, YouTube — har jagah bhejein!\nGaane, Natak, Comedy dekhein aur apna Brand Ad pure India me dikhayein:\n$link"
-    }
+    fun buildPublishedShareMessage(referralCode: String): String =
+        buildShareMessage(referralCode)
 
     fun sharePublishedAppAll(context: Context, referralCode: String): Boolean {
         val message = buildPublishedShareMessage(referralCode)
@@ -110,11 +108,10 @@ object ShareAndInstallHelper {
         videoUrl: String,
         referralCode: String,
     ): Boolean {
-        val appLink = buildReferralLink(referralCode)
         val message = buildString {
             append("Ye mast Video dekho: $videoTitle\n")
             if (videoUrl.isNotBlank()) append("$videoUrl\n")
-            append("Video Dekho Paisa Kamao App: $appLink")
+            append(buildShareMessage(referralCode))
         }
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"

@@ -74,29 +74,18 @@ object PromoMediaGenerator {
     private const val VIDEO_DURATION_SECONDS = 30
     private const val TOTAL_FRAMES = VIDEO_FPS * VIDEO_DURATION_SECONDS
 
-    fun buildPromoShareText(referralCode: String): String {
-        val appLink = ShareAndInstallHelper.buildReferralLink(referralCode)
-        return buildString {
-            append("Video Dekho Paisa Kamao!\n")
-            append("Video Dekho, Ad Dekho, Roz Paisa Kamao!\n")
-            append("Abhi Download Karo!\n")
-            append("$DOWNLOAD_CTA: $appLink\n")
-            append("REAL APP HAI, 100% REAL LOG DEKHTE HAIN\n")
-            append("App ke andar se Video/Ad lagwane ke liye sampark karein!")
-        }
-    }
+    fun buildPromoShareText(referralCode: String): String =
+        ShareAndInstallHelper.buildShareMessage(referralCode)
 
     fun buildVideoPlatformShareMessage(
         videoTitle: String,
         videoUrl: String,
         referralCode: String,
     ): String {
-        val appLink = ShareAndInstallHelper.buildReferralLink(referralCode)
         return buildString {
             append("Ye Video dekho: $videoTitle\n")
             if (videoUrl.isNotBlank()) append("$videoUrl\n")
-            append("$DOWNLOAD_CTA\n")
-            append(appLink)
+            append(ShareAndInstallHelper.buildShareMessage(referralCode))
         }
     }
 

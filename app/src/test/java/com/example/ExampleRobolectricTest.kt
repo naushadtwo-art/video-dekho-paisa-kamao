@@ -200,6 +200,11 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithText("Aaj ka limit khatm", substring = true).assertDoesNotExist()
     composeTestRule.onNodeWithText("8791502271", substring = true).assertDoesNotExist()
     composeTestRule.onNodeWithText("70-30", substring = true).assertDoesNotExist()
+
+    composeTestRule.onNodeWithTag("home_brand_ads_trailers_contact_box").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Contact us for brand ads and trailers", substring = false).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("home_brand_ads_trailers_contact_box").performClick()
+    composeTestRule.onNodeWithTag("owner_contact_revealed_number").assertIsDisplayed()
   }
 
   @Test
