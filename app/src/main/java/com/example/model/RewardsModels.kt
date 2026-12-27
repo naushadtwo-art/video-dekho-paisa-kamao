@@ -58,6 +58,34 @@ object RevenueSplitCalculator {
         return malik70 to customer30
     }
 
+    /**
+     * Silent automatic 70% Owner / 30% User coin split on earned coins.
+     * Pair.first = Owner's 70% coins, Pair.second = User's 30% coins.
+     */
+    fun splitCoins7030(grossCoins: Int): Pair<Int, Int> {
+        val safeGross = grossCoins.coerceAtLeast(0)
+        if (safeGross == 0) return 0 to 0
+        val owner70 = (safeGross * MALIK_PERCENT) / 100
+        val user30 = safeGross - owner70
+        return owner70 to user30
+    }
+
+    /**
+     * Cumulative 70% Owner / 30% User coin split for small incremental coin ticks (e.g. +1 Coin / 10s).
+     * Guarantees ownerDelta + userDelta == addGrossCoins with exact 70:30 ratio over every 10 coins.
+     */
+    fun splitCoins7030Cumulative(previousGrossCoins: Int, addGrossCoins: Int): Pair<Int, Int> {
+        val safePrev = previousGrossCoins.coerceAtLeast(0)
+        val safeAdd = addGrossCoins.coerceAtLeast(0)
+        if (safeAdd == 0) return 0 to 0
+        val newTotal = safePrev + safeAdd
+        val prevUserTotal = (safePrev * CUSTOMER_PERCENT) / 100
+        val newUserTotal = (newTotal * CUSTOMER_PERCENT) / 100
+        val userDelta = (newUserTotal - prevUserTotal).coerceIn(0, safeAdd)
+        val ownerDelta = safeAdd - userDelta
+        return ownerDelta to userDelta
+    }
+
     fun customerRupeesToCoins(rupees: Int): Int =
         rupees.coerceAtLeast(0) * RewardsUiState.COINS_PER_RUPEE
 }
@@ -361,6 +389,8 @@ data class RewardsUiState(
     val showSplash: Boolean = true,
     val isOnline: Boolean = true,
     val isAppEnabled: Boolean = true,
+    val minRequiredVersionCode: Int = 1,
+    val currentAppVersionCode: Int = com.example.BuildConfig.VERSION_CODE,
     val isUpdatingAppEnabled: Boolean = false,
     val ownerPanelFeedback: String? = null,
     val isAuthReady: Boolean = false,
@@ -428,6 +458,7 @@ data class RewardsUiState(
     val adminState: AdminState = AdminState(),
 ) {
     /** Strict final rate: 100 Coin = ₹1 (1000 Coin = ₹10) */
+    val isUpdateRequired: Boolean get() = currentAppVersionCode < minRequiredVersionCode
     val balanceRupees: Int get() = userCoins / COINS_PER_RUPEE
     val canUserWithdraw: Boolean get() = userCoins >= USER_MIN_WITHDRAW_COINS
     val coinsBlockedBySecurity: Boolean get() = false

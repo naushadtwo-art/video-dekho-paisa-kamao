@@ -24,6 +24,7 @@ import com.example.model.UserWithdrawalRecord
 import com.example.model.WithdrawalStatus
 import com.example.ui.RewardsViewModel
 import com.example.ui.components.AppDisabledScreen
+import com.example.ui.components.AppUpdateRequiredScreen
 import com.example.ui.components.OwnerControlPanelDialog
 import com.example.ui.components.OwnerPinDialog
 import com.example.ui.components.SettingsDialog
@@ -262,20 +263,23 @@ class ExampleRobolectricTest {
     assertEquals(initialCoins, vm.uiState.value.userCoins)
     assertEquals(RewardsUiState.REWARDED_AD_UNAVAILABLE_MESSAGE, vm.uiState.value.toastMessage)
 
-    // Full rewarded ad completion gives exactly 20 coins and adds history entry (no rupee conversion text)
+    // Full rewarded ad completion splits 20 gross coins silently -> 6 coins to user (30%), 14 coins queued for Owner (70%)
     val token1 = vm.beginRewardedAdSession(nowMs = 1_002_000L)
     assertTrue(!token1.isNullOrBlank())
     vm.onRewardedAdEarnedReward(sessionToken = token1, nowMs = 1_002_000L)
-    assertEquals(initialCoins + 20, vm.uiState.value.userCoins)
+    assertEquals(initialCoins + 6, vm.uiState.value.userCoins)
     assertEquals(initialAds + 1, vm.uiState.value.adsWatchedCount)
     assertEquals(1, vm.uiState.value.rewardedAdsWatchedToday)
     val firstSubtitle = vm.uiState.value.transactions.first().subtitle
-    assertTrue(firstSubtitle.contains("Reward ad se 20 coin mile"))
+    assertTrue(firstSubtitle.contains("Reward ad se 6 coin mile"))
     assertFalse(firstSubtitle.contains("₹"))
+    assertFalse(firstSubtitle.contains("70%"))
+    assertFalse(firstSubtitle.contains("30%"))
+    assertEquals(14, storage.loadPendingOwnerCoinEvents().sumOf { it.ownerCoins })
 
     // Duplicate callback with same token CANNOT award double coins
     vm.onRewardedAdEarnedReward(sessionToken = token1, nowMs = 1_002_100L)
-    assertEquals(initialCoins + 20, vm.uiState.value.userCoins)
+    assertEquals(initialCoins + 6, vm.uiState.value.userCoins)
 
     // 30-second cooldown blocks another rewarded ad at +10s
     val blockedWithin30s = vm.beginRewardedAdSession(nowMs = 1_012_000L)
@@ -290,7 +294,8 @@ class ExampleRobolectricTest {
       t += 31_000L
     }
     assertEquals(13, vm.uiState.value.rewardedAdsWatchedToday)
-    assertEquals(initialCoins + 260, vm.uiState.value.userCoins)
+    assertEquals(initialCoins + 78, vm.uiState.value.userCoins)
+    assertEquals(13 * 14, storage.loadPendingOwnerCoinEvents().sumOf { it.ownerCoins })
     assertTrue("Video watching has no limit", vm.canStartVideoNow())
 
     // Interstitial unavailable / null activity never stalls user navigation
@@ -429,6 +434,58 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("owner_pin_input").performTextInput("8791")
     composeTestRule.onNodeWithTag("owner_pin_submit_button").performClick()
     composeTestRule.onNodeWithTag("owner_control_panel_dialog").assertIsDisplayed()
+  }
+
+  @Test
+  fun `app update required screen renders update cta and unlocks owner control`() {
+    var updateClicked = false
+    var triggeredMinVersion = 0
+    composeTestRule.setContent {
+      VideoDekhoTheme {
+        var showPin by remember { mutableStateOf(false) }
+        var showOwnerPanel by remember { mutableStateOf(false) }
+
+        AppUpdateRequiredScreen(
+          onOpenOwnerPinPrompt = { showPin = true },
+          onUpdateClick = { updateClicked = true },
+        )
+        if (showPin) {
+          OwnerPinDialog(
+            onPinMatched = {
+              showPin = false
+              showOwnerPanel = true
+            },
+            onDismiss = { showPin = false },
+          )
+        }
+        if (showOwnerPanel) {
+          OwnerControlPanelDialog(
+            isAppEnabled = true,
+            isUpdating = false,
+            feedbackMessage = null,
+            onToggleAppEnabled = {},
+            minRequiredVersionCode = 2,
+            onRequireMinVersionCode = { triggeredMinVersion = it },
+            onDismiss = { showOwnerPanel = false },
+          )
+        }
+      }
+    }
+
+    composeTestRule.onNodeWithTag("app_update_required_screen").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("app_update_title").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("app_update_now_button").assertIsDisplayed().performClick()
+    assertTrue("Update button click should trigger download action", updateClicked)
+
+    repeat(7) {
+      composeTestRule.onNodeWithTag("app_update_version_trigger").performClick()
+    }
+    composeTestRule.onNodeWithTag("owner_pin_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("owner_pin_input").performTextInput("8791")
+    composeTestRule.onNodeWithTag("owner_pin_submit_button").performClick()
+    composeTestRule.onNodeWithTag("owner_control_panel_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("owner_require_update_button").performClick()
+    assertTrue("Owner require update button should emit BuildConfig.VERSION_CODE", triggeredMinVersion >= 2)
   }
 
   @Test
@@ -617,15 +674,20 @@ class ExampleRobolectricTest {
     vm.openYouTubeVideo(ytVideo)
     assertEquals(ytVideo, vm.uiState.value.activeYouTubeVideo)
 
-    vm.awardYouTubeWatchCoins(ytVideo, 3)
+    // 10 gross steps -> 3 user coins (30%) and 7 owner coins (70%) without any percentage labels
+    storage.saveYtGrossCoinsCounter(0)
+    repeat(2) { vm.awardYouTubeWatchCoins(ytVideo, 5) }
     assertEquals(initialCoins + 3, vm.uiState.value.userCoins)
 
-    vm.finishYouTubeWatchSession(ytVideo, watchedSeconds = 35, earnedCoins = 3)
+    vm.finishYouTubeWatchSession(ytVideo, watchedSeconds = 100, earnedCoins = 10)
     val tx = vm.uiState.value.transactions.first()
     assertEquals(3, tx.amountCoins)
     assertTrue(tx.title.contains("Desi Music Hit"))
-    assertTrue(tx.subtitle.contains("00:35 dekha"))
+    assertTrue(tx.subtitle.contains("01:40 dekha"))
     assertFalse(tx.subtitle.contains("₹"))
+    assertFalse(tx.subtitle.contains("70%"))
+    assertFalse(tx.subtitle.contains("30%"))
+    assertEquals(7, storage.loadPendingOwnerCoinEvents().sumOf { it.ownerCoins })
 
     vm.closeYouTubePlayer()
     assertEquals(null, vm.uiState.value.activeYouTubeVideo)

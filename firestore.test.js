@@ -764,11 +764,28 @@ test("Global app_settings/config allows public get and admin-only toggle of app_
   );
   await assertFails(unauthDb.collection("app_settings").doc("config").delete());
 
-  // Admin can re-enable the app
+  // Admin can re-enable the app and set min_version_code
   await assertSucceeds(
     realAdminDb.collection("app_settings").doc("config").set({
       app_enabled: true,
+      min_version_code: 2,
       updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Regular user still cannot bump min_version_code; invalid version code is rejected
+  await assertFails(
+    aliceDb.collection("app_settings").doc("config").set({
+      app_enabled: true,
+      min_version_code: 2,
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+  await assertFails(
+    realAdminDb.collection("app_settings").doc("config").set({
+      app_enabled: true,
+      min_version_code: 0,
+      updatedAt: new Date(Date.now() - 300),
     })
   );
 });
@@ -797,3 +814,99 @@ test("phoneLocks enforces 1 mobile number = 1 immutable ID", async () => {
   );
   await assertFails(bobDb.collection("phoneLocks").doc(PHONE_HASH).delete());
 });
+
+test("ownerCoinEvents allows signed-in user to create unsettled event and strictly Owner to read/settle once", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const realAdminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: "naushadtwo@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // Unauthenticated cannot create
+  await assertFails(
+    unauthDb.collection("ownerCoinEvents").doc("evt_unauth").set({
+      sourceUid: ALICE_UID,
+      ownerCoins: 14,
+      userCoins: 6,
+      sourceType: "AD",
+      settled: false,
+      createdAt: now,
+    })
+  );
+
+  // Signed-in user can create unsettled event for their own UID
+  await assertSucceeds(
+    aliceDb.collection("ownerCoinEvents").doc("evt_1").set({
+      sourceUid: ALICE_UID,
+      ownerCoins: 14,
+      userCoins: 6,
+      sourceType: "AD",
+      settled: false,
+      createdAt: now,
+    })
+  );
+
+  // Non-admin cannot forge settled=true or spoof another user's UID or inflated coins
+  await assertFails(
+    aliceDb.collection("ownerCoinEvents").doc("evt_spoof_settled").set({
+      sourceUid: ALICE_UID,
+      ownerCoins: 14,
+      userCoins: 6,
+      sourceType: "AD",
+      settled: true,
+      createdAt: now,
+    })
+  );
+  await assertFails(
+    bobDb.collection("ownerCoinEvents").doc("evt_spoof_uid").set({
+      sourceUid: ALICE_UID,
+      ownerCoins: 14,
+      userCoins: 6,
+      sourceType: "AD",
+      settled: false,
+      createdAt: now,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("ownerCoinEvents").doc("evt_inflated").set({
+      sourceUid: ALICE_UID,
+      ownerCoins: 500,
+      userCoins: 6,
+      sourceType: "AD",
+      settled: false,
+      createdAt: now,
+    })
+  );
+
+  // Regular users cannot read, list, update, or delete ownerCoinEvents
+  await assertFails(aliceDb.collection("ownerCoinEvents").doc("evt_1").get());
+  await assertFails(aliceDb.collection("ownerCoinEvents").where("settled", "==", false).get());
+  await assertFails(
+    aliceDb.collection("ownerCoinEvents").doc("evt_1").update({
+      settled: true,
+      settledAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(aliceDb.collection("ownerCoinEvents").doc("evt_1").delete());
+
+  // Verified Owner can list unsettled events and atomically settle once
+  await assertSucceeds(realAdminDb.collection("ownerCoinEvents").where("settled", "==", false).get());
+  await assertSucceeds(
+    realAdminDb.collection("ownerCoinEvents").doc("evt_1").update({
+      settled: true,
+      settledAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Second settle or mutation by Owner is denied (prevents double counting)
+  await assertFails(
+    realAdminDb.collection("ownerCoinEvents").doc("evt_1").update({
+      settled: true,
+      settledAt: new Date(Date.now() - 200),
+    })
+  );
+});
+

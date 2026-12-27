@@ -62,6 +62,23 @@ class ExampleUnitTest {
       videoMalik70Rupees = 70,
     )
     assertEquals(1469, adminState.totalMalik70KamaiRupees)
+
+    // Silent coin split: 70% Owner / 30% User across Ads (20), Videos (30), and cumulative steps (10)
+    assertEquals(14 to 6, RevenueSplitCalculator.splitCoins7030(20))
+    assertEquals(21 to 9, RevenueSplitCalculator.splitCoins7030(30))
+    assertEquals(0 to 0, RevenueSplitCalculator.splitCoins7030(0))
+
+    var cumGross = 0
+    var cumOwner = 0
+    var cumUser = 0
+    repeat(10) {
+      val (ownerDelta, userDelta) = RevenueSplitCalculator.splitCoins7030Cumulative(cumGross, 1)
+      cumGross += 1
+      cumOwner += ownerDelta
+      cumUser += userDelta
+    }
+    assertEquals(7, cumOwner)
+    assertEquals(3, cumUser)
   }
 
   @Test
@@ -165,5 +182,13 @@ class ExampleUnitTest {
     assertEquals(expectedMessage, com.example.data.ShareAndInstallHelper.buildPublishedShareMessage("VDPK9999"))
     assertEquals(expectedMessage, com.example.data.PromoMediaGenerator.buildPromoShareText("VDPK9999"))
     assertFalse(expectedMessage.contains("invite code", ignoreCase = true))
+  }
+
+  @Test
+  fun forcedUpdateCheck_enforcesMinRequiredVersionCode() {
+    assertFalse(RewardsUiState(minRequiredVersionCode = 1, currentAppVersionCode = 1).isUpdateRequired)
+    assertTrue(RewardsUiState(minRequiredVersionCode = 2, currentAppVersionCode = 1).isUpdateRequired)
+    assertFalse(RewardsUiState(minRequiredVersionCode = 2, currentAppVersionCode = 2).isUpdateRequired)
+    assertFalse(RewardsUiState(minRequiredVersionCode = 2, currentAppVersionCode = 3).isUpdateRequired)
   }
 }

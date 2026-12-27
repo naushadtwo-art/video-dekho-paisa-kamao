@@ -169,13 +169,29 @@
     },
     "AppSettings": {
       "title": "AppSettings",
-      "description": "Global owner kill switch stored at app_settings/config controlling whether the app is enabled for all users.",
+      "description": "Global owner kill switch and update requirement stored at app_settings/config.",
       "type": "object",
       "properties": {
         "app_enabled": { "type": "boolean", "description": "True when the app is enabled for all users; false disables the entire app globally" },
+        "min_version_code": { "type": "integer", "minimum": 1, "description": "Minimum APK versionCode required to use the app without seeing the update prompt" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
       },
       "required": ["app_enabled", "updatedAt"]
+    },
+    "OwnerCoinEvent": {
+      "title": "OwnerCoinEvent",
+      "description": "Immutable owner coin split event written whenever any user earns coins from a video or ad.",
+      "type": "object",
+      "properties": {
+        "sourceUid": { "type": "string" },
+        "ownerCoins": { "type": "integer", "minimum": 1, "maximum": 200 },
+        "userCoins": { "type": "integer", "minimum": 0, "maximum": 200 },
+        "sourceType": { "type": "string", "enum": ["VIDEO", "AD"] },
+        "settled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "settledAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sourceUid", "ownerCoins", "userCoins", "sourceType", "settled", "createdAt"]
     }
   },
   "firestore": {
@@ -226,6 +242,10 @@
     "/app_settings/{docId}": {
       "schema": { "$ref": "#/entities/AppSettings" },
       "description": "Global app_enabled kill switch document (config)"
+    },
+    "/ownerCoinEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/OwnerCoinEvent" },
+      "description": "Automatic owner coin events settled into verified Owner wallet"
     }
   }
 }

@@ -403,8 +403,8 @@ class ServerRewardsRepository(
     }
 
     /**
-     * Atomically records a single-claim video watch receipt and increments server-checked coin balance.
-     * Duplicate videoId claims are mathematically rejected by Firestore rules.
+     * Atomically records a single-claim video watch receipt and increments server-checked coin balance
+     * inside a Firestore transaction so concurrent settlements never overwrite user coins.
      */
     suspend fun claimUniqueVideoReward(
         videoId: String,
@@ -421,53 +421,210 @@ class ServerRewardsRepository(
             require(coins in 1..250) { "Invalid reward coin amount" }
 
             val watchedRef = db.collection("users").document(uid).collection("watchedVideos").document(videoId)
-            val existing = watchedRef.get().await()
-            if (existing.exists()) {
-                return Result.failure(IllegalStateException("Is video ka reward pehle hi mil chuka hai!"))
-            }
-
             val userRef = db.collection("users").document(uid)
             val txRef = db.collection("users").document(uid).collection("transactions").document()
             val rupees = coins / com.example.model.RewardsUiState.COINS_PER_RUPEE // 100 Coin = ₹1
 
-            val batch = db.batch()
-            batch.set(
-                watchedRef,
+            db.runTransaction { tx ->
+                val watchedSnap = tx.get(watchedRef)
+                if (watchedSnap.exists()) {
+                    throw IllegalStateException("Is video ka reward pehle hi mil chuka hai!")
+                }
+                val userSnap = tx.get(userRef)
+                if (!userSnap.exists()) {
+                    throw IllegalStateException("User profile server par nahi mila")
+                }
+                if (userSnap.getBoolean("blocked") == true) {
+                    throw IllegalStateException("Account block hai")
+                }
+                val serverCoins = userSnap.getLong("userCoins") ?: currentCoins.toLong().coerceAtLeast(0L)
+                val serverVideos = userSnap.getLong("videosWatchedCount") ?: currentVideosWatched.toLong().coerceAtLeast(0L)
+                val serverAds = userSnap.getLong("adsWatchedCount") ?: currentAdsWatched.toLong().coerceAtLeast(0L)
+
+                tx.set(
+                    watchedRef,
+                    mapOf(
+                        "userId" to uid,
+                        "videoId" to videoId,
+                        "coinsEarned" to coins.toLong(),
+                        "watchedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "userCoins" to (serverCoins + coins.toLong()),
+                        "videosWatchedCount" to (serverVideos + if (isAd) 0L else 1L),
+                        "adsWatchedCount" to (serverAds + if (isAd) 1L else 0L),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+                tx.set(
+                    txRef,
+                    mapOf(
+                        "userId" to uid,
+                        "title" to title.take(120),
+                        "subtitle" to when {
+                            isAd && title.contains("Rewarded", ignoreCase = true) ->
+                                "Reward ad se $coins coin mile"
+                            isAd -> "$coins Coins • Company Ad bonus"
+                            else -> "$coins Coins • Video bonus"
+                        },
+                        "amountCoins" to coins.toLong(),
+                        "amountRupees" to rupees.toLong(),
+                        "txType" to if (isAd) "AD" else "VIDEO",
+                        "createdAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Silently writes an immutable owner coin event whenever any user earns coins from a video or ad.
+     */
+    suspend fun recordOwnerRoyaltyCoins(
+        ownerCoins: Int,
+        userCoins: Int,
+        sourceType: String,
+        eventId: String = java.util.UUID.randomUUID().toString().replace("-", ""),
+    ): Result<Unit> {
+        val safeId = eventId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.ifBlank {
+            java.util.UUID.randomUUID().toString().replace("-", "")
+        }.take(128)
+        val path = "ownerCoinEvents/$safeId"
+        return try {
+            val uid = requireUserId()
+            val safeOwnerCoins = ownerCoins.coerceIn(1, 200)
+            val safeUserCoins = userCoins.coerceIn(0, 200)
+            val safeType = if (sourceType == "AD") "AD" else "VIDEO"
+            db.collection("ownerCoinEvents").document(safeId).set(
                 mapOf(
-                    "userId" to uid,
-                    "videoId" to videoId,
-                    "coinsEarned" to coins.toLong(),
-                    "watchedAt" to FieldValue.serverTimestamp(),
-                ),
-            )
-            batch.update(
-                userRef,
-                mapOf(
-                    "userCoins" to (currentCoins + coins).toLong(),
-                    "videosWatchedCount" to (currentVideosWatched + if (isAd) 0 else 1).toLong(),
-                    "adsWatchedCount" to (currentAdsWatched + if (isAd) 1 else 0).toLong(),
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                ),
-            )
-            batch.set(
-                txRef,
-                mapOf(
-                    "userId" to uid,
-                    "title" to title.take(120),
-                    "subtitle" to when {
-                        isAd && title.contains("Rewarded", ignoreCase = true) ->
-                            "Reward ad se $coins coin mile"
-                        isAd -> "$coins Coins • Company Ad bonus"
-                        else -> "$coins Coins • Video bonus"
-                    },
-                    "amountCoins" to coins.toLong(),
-                    "amountRupees" to rupees.toLong(),
-                    "txType" to if (isAd) "AD" else "VIDEO",
+                    "sourceUid" to uid,
+                    "ownerCoins" to safeOwnerCoins.toLong(),
+                    "userCoins" to safeUserCoins.toLong(),
+                    "sourceType" to safeType,
+                    "settled" to false,
                     "createdAt" to FieldValue.serverTimestamp(),
                 ),
-            )
-            batch.commit().await()
+            ).await()
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Verified Owner only: observes unsettled coin events created across all users.
+     */
+    fun observeUnsettledOwnerCoinEventIds(): Flow<List<String>> = flow {
+        if (!isVerifiedOwnerAdmin()) {
+            emit(emptyList())
+            return@flow
+        }
+        val path = "ownerCoinEvents"
+        emitAll(
+            db.collection("ownerCoinEvents")
+                .whereEqualTo("settled", false)
+                .limit(50)
+                .snapshots()
+                .map { snap -> snap.documents.map { it.id } }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    emit(emptyList())
+                },
+        )
+    }
+
+    /**
+     * Verified Owner only: atomically settles pending coin events into the Owner's Firestore wallet.
+     */
+    suspend fun settleOwnerCoinEvents(eventIds: List<String>): Result<Int> {
+        if (eventIds.isEmpty()) return Result.success(0)
+        val path = "ownerCoinEvents"
+        return try {
+            if (!isVerifiedOwnerAdmin()) {
+                return Result.failure(SecurityException("Sirf verified Owner coin settle kar sakta hai"))
+            }
+            val ownerUid = requireUserId()
+            var totalSettledCoins = 0
+
+            eventIds.distinct().chunked(25).forEach { chunk ->
+                val chunkCoins = db.runTransaction { tx ->
+                    val ownerRef = db.collection("users").document(ownerUid)
+                    val ownerSnap = tx.get(ownerRef)
+                    if (!ownerSnap.exists()) return@runTransaction 0
+
+                    val eventRefs = chunk.map { id -> db.collection("ownerCoinEvents").document(id) }
+                    val eventSnaps = eventRefs.map { ref -> ref to tx.get(ref) }
+
+                    var chunkTotal = 0L
+                    val validRefs = mutableListOf<com.google.firebase.firestore.DocumentReference>()
+                    for ((ref, snap) in eventSnaps) {
+                        if (snap.exists() && snap.getBoolean("settled") == false) {
+                            val coins = snap.getLong("ownerCoins") ?: 0L
+                            if (coins in 1L..200L) {
+                                chunkTotal += coins
+                                validRefs.add(ref)
+                            }
+                        }
+                    }
+                    if (chunkTotal <= 0L || validRefs.isEmpty()) return@runTransaction 0
+
+                    val currentOwnerCoins = ownerSnap.getLong("userCoins") ?: 0L
+                    val newOwnerCoins = (currentOwnerCoins + chunkTotal).coerceAtMost(1_000_000L)
+                    val appliedDelta = (newOwnerCoins - currentOwnerCoins).coerceAtLeast(0L)
+                    val txCoins = appliedDelta.coerceAtMost(10_000L)
+
+                    tx.update(
+                        ownerRef,
+                        mapOf(
+                            "userCoins" to newOwnerCoins,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        ),
+                    )
+                    validRefs.forEach { ref ->
+                        tx.update(
+                            ref,
+                            mapOf(
+                                "settled" to true,
+                                "settledAt" to FieldValue.serverTimestamp(),
+                            ),
+                        )
+                    }
+                    if (txCoins > 0L) {
+                        val txRef = ownerRef.collection("transactions").document()
+                        tx.set(
+                            txRef,
+                            mapOf(
+                                "userId" to ownerUid,
+                                "title" to "App Earning Credit",
+                                "subtitle" to "+$txCoins Coins • Video & Ad earning",
+                                "amountCoins" to txCoins,
+                                "amountRupees" to (txCoins / com.example.model.RewardsUiState.COINS_PER_RUPEE.toLong()),
+                                "txType" to "VIDEO",
+                                "createdAt" to FieldValue.serverTimestamp(),
+                            ),
+                        )
+                    }
+                    appliedDelta.toInt()
+                }.await()
+                totalSettledCoins += chunkCoins
+            }
+            Result.success(totalSettledCoins)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1720,21 +1877,34 @@ class ServerRewardsRepository(
         }
     }
 
-    fun observeAppEnabled(): Flow<Boolean> =
+    data class ServerAppSettings(
+        val appEnabled: Boolean = true,
+        val minVersionCode: Int = 1,
+    )
+
+    fun observeAppSettings(): Flow<ServerAppSettings> =
         db.collection("app_settings")
             .document("config")
             .snapshots()
             .map { snap ->
-                if (!snap.exists()) true
-                else snap.getBoolean("app_enabled") ?: true
+                if (!snap.exists()) {
+                    ServerAppSettings(appEnabled = true, minVersionCode = 1)
+                } else {
+                    val enabled = snap.getBoolean("app_enabled") ?: true
+                    val minVersion = (snap.getLong("min_version_code")?.toInt() ?: 1).coerceAtLeast(1)
+                    ServerAppSettings(appEnabled = enabled, minVersionCode = minVersion)
+                }
             }
             .catch { error ->
                 val fsErr = generateSequence(error) { it.cause }
                     .filterIsInstance<FirebaseFirestoreException>()
                     .firstOrNull()
                 if (fsErr == null && error is CancellationException) throw error
-                // Do not emit false on transient network/permission read errors; preserve last known state.
+                // Do not emit stale state on transient network/permission read errors; preserve last known state.
             }
+
+    fun observeAppEnabled(): Flow<Boolean> =
+        observeAppSettings().map { it.appEnabled }
 
     suspend fun setAppEnabled(enabled: Boolean): Result<Unit> {
         val path = "app_settings/config"
@@ -1744,6 +1914,30 @@ class ServerRewardsRepository(
                 .set(
                     mapOf(
                         "app_enabled" to enabled,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                    SetOptions.merge(),
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setMinVersionCode(minVersionCode: Int, currentAppEnabled: Boolean): Result<Unit> {
+        val path = "app_settings/config"
+        val safeVersion = minVersionCode.coerceIn(1, 100_000)
+        return try {
+            db.collection("app_settings")
+                .document("config")
+                .set(
+                    mapOf(
+                        "app_enabled" to currentAppEnabled,
+                        "min_version_code" to safeVersion,
                         "updatedAt" to FieldValue.serverTimestamp(),
                     ),
                     SetOptions.merge(),

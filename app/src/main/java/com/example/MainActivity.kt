@@ -84,6 +84,7 @@ import com.example.model.MainTab
 import com.example.model.VideoItem
 import com.example.ui.RewardsViewModel
 import com.example.ui.components.AppDisabledScreen
+import com.example.ui.components.AppUpdateRequiredScreen
 import com.example.ui.components.AutoCompanyAdScreen
 import com.example.ui.components.BrandHeaderBar
 import com.example.ui.components.InstallGuideDialog
@@ -315,8 +316,8 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
         }
     }
 
-    BackHandler(enabled = !uiState.isAppEnabled) {
-        // Blocked while app is globally disabled via Firestore app_settings/config
+    BackHandler(enabled = !uiState.isAppEnabled || uiState.isUpdateRequired) {
+        // Blocked while app is globally disabled or requires a mandatory APK update
     }
 
     val activeYouTubeVideo = uiState.activeYouTubeVideo
@@ -325,6 +326,15 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
         if (!uiState.isAppEnabled) {
             AppDisabledScreen(
                 onOpenOwnerPinPrompt = { showOwnerPinDialog = true },
+            )
+        } else if (uiState.isUpdateRequired) {
+            AppUpdateRequiredScreen(
+                onOpenOwnerPinPrompt = { showOwnerPinDialog = true },
+                onUpdateClick = {
+                    if (!ShareAndInstallHelper.openAppDownloadLink(context)) {
+                        viewModel.showInfoToast("Download link kholne ke liye browser install karein.")
+                    }
+                },
             )
         } else if (activeYouTubeVideo != null) {
             val relatedYouTubeVideos = (uiState.youtubeSearchState as? YouTubeSearchUiState.Success)
@@ -932,8 +942,10 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
         )
     }
 
+    val isAppInteractive = uiState.isAppEnabled && !uiState.isUpdateRequired
+
     val activeVideo = uiState.activeVideo
-    if (uiState.isAppEnabled && activeVideo != null && !uiState.showAutoCompanyAd && !showLoginPromptForWithdrawal) {
+    if (isAppInteractive && activeVideo != null && !uiState.showAutoCompanyAd && !showLoginPromptForWithdrawal) {
         VideoPlayerDialog(
             video = activeVideo,
             coinsBlockedBySecurity = uiState.coinsBlockedBySecurity,
@@ -944,7 +956,7 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
     }
 
     val commentVideo = uiState.activeCommentVideo
-    if (uiState.isAppEnabled && commentVideo != null) {
+    if (isAppInteractive && commentVideo != null) {
         VideoCommentsDialog(
             video = commentVideo,
             comments = uiState.videoComments[commentVideo.id].orEmpty(),
@@ -955,7 +967,7 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
         )
     }
 
-    if (uiState.isAppEnabled && showSettingsDialog) {
+    if (isAppInteractive && showSettingsDialog) {
         SettingsDialog(
             accountLabel = formatLoggedInAccountLabel(currentUser),
             isVerifiedOwner = isVerifiedOwner,
@@ -986,6 +998,8 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
             isUpdating = uiState.isUpdatingAppEnabled,
             feedbackMessage = uiState.ownerPanelFeedback,
             onToggleAppEnabled = viewModel::setGlobalAppEnabled,
+            minRequiredVersionCode = uiState.minRequiredVersionCode,
+            onRequireMinVersionCode = viewModel::setRequiredMinVersionCode,
             onDismiss = {
                 viewModel.clearOwnerPanelFeedback()
                 showOwnerControlDialog = false

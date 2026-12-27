@@ -314,4 +314,12 @@
     <string name="yt_player_paused_hint">Video play karo coin kamane ke liye</string>
     <string name="yt_player_embed_error">Ye video app ke andar nahi chal sakta. Neeche se dusra video chuno.</string>
     <string name="cd_yt_search">YouTube par search karo</string>
+    <string name="app_update_title">Naya Update Aaya Hai</string>
+    <string name="app_update_subtitle">Purana app ab band ho gaya hai. Naya app download aur install karein — aapke purane coins aur data bilkul safe rahenge.</string>
+    <string name="app_update_install_hint">Link dabao, download hoga, phir Install dabao. Agar Allow wala button aaye to use chalu karke peeche aana, phir Install dabana.</string>
+    <string name="app_update_cta">Abhi Update Karo</string>
+    <string name="owner_panel_update_title">Purane Users Ko Update Bhejo</string>
+    <string name="owner_panel_update_hint">Jab aap GitHub par naya APK daal dein, to yeh button dabayein. Sabhi purane users ke app par seedha Update maangega.</string>
+    <string name="owner_panel_update_send_cta">Update Alert Bhejo</string>
+    <string name="owner_panel_update_clear_cta">Update Alert Band Karo</string>
 </resources>

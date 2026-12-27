@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,6 +40,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -370,6 +372,8 @@ fun OwnerControlPanelDialog(
     feedbackMessage: String?,
     onToggleAppEnabled: (Boolean) -> Unit,
     onDismiss: () -> Unit,
+    minRequiredVersionCode: Int = 1,
+    onRequireMinVersionCode: (Int) -> Unit = {},
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -459,6 +463,78 @@ fun OwnerControlPanelDialog(
                             ),
                             modifier = Modifier.testTag("owner_app_enabled_switch"),
                         )
+                    }
+                }
+
+                Surface(
+                    color = Color(0xFF1F1F1F),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, Color(0xFF374151)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.owner_panel_update_title),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = Color.White,
+                        )
+                        Text(
+                            text = stringResource(R.string.owner_panel_update_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFD1D5DB),
+                        )
+                        Text(
+                            text = "Current APK: v${BuildConfig.VERSION_NAME} (Code ${BuildConfig.VERSION_CODE}) • Min Limit: Code $minRequiredVersionCode",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            color = GoldHighlight,
+                        )
+                        Button(
+                            onClick = { onRequireMinVersionCode(BuildConfig.VERSION_CODE) },
+                            enabled = !isUpdating,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = GoldBright,
+                                contentColor = Color.Black,
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("owner_require_update_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${stringResource(R.string.owner_panel_update_send_cta)} (v${BuildConfig.VERSION_CODE}+)",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            )
+                        }
+                        if (minRequiredVersionCode > 1) {
+                            OutlinedButton(
+                                onClick = { onRequireMinVersionCode(1) },
+                                enabled = !isUpdating,
+                                border = BorderStroke(1.dp, Color(0xFF4B5563)),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("owner_clear_update_button"),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.owner_panel_update_clear_cta),
+                                    color = Color(0xFFE5E7EB),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -594,6 +670,140 @@ fun AppDisabledScreen(
         ) {
             Text(
                 text = "Version ${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color(0xFF6B7280),
+            )
+        }
+    }
+}
+
+/**
+ * Full-screen forced update screen shown when the installed versionCode is below
+ * Firestore `app_settings/config.min_version_code`.
+ */
+@Composable
+fun AppUpdateRequiredScreen(
+    onOpenOwnerPinPrompt: () -> Unit,
+    onUpdateClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    currentVersionName: String = BuildConfig.VERSION_NAME,
+) {
+    BackHandler(enabled = true) {
+        // Locked: require updating to the latest official APK release
+    }
+
+    val logoSevenTap = rememberSevenTapHandler(onUnlocked = onOpenOwnerPinPrompt)
+    val versionSevenTap = rememberSevenTapHandler(onUnlocked = onOpenOwnerPinPrompt)
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(24.dp)
+            .testTag("app_update_required_screen"),
+    ) {
+        Card(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .widthIn(max = 420.dp)
+                .fillMaxWidth(),
+            shape = RoundedCornerShape(26.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF141414)),
+            border = BorderStroke(2.dp, GoldBright),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                BrandLogoBadge(
+                    size = 86.dp,
+                    borderWidth = 3.dp,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = logoSevenTap,
+                        )
+                        .testTag("app_update_logo_trigger"),
+                )
+
+                Text(
+                    text = stringResource(R.string.app_update_title),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = GoldHighlight,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag("app_update_title"),
+                )
+
+                Text(
+                    text = stringResource(R.string.app_update_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFFE5E7EB),
+                    textAlign = TextAlign.Center,
+                )
+
+                Surface(
+                    color = Color(0xFF1F1F1F),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, Color(0xFF374151)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.app_update_install_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFD1D5DB),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+
+                Button(
+                    onClick = onUpdateClick,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = GoldBright,
+                        contentColor = Color.Black,
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .testTag("app_update_now_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.app_update_cta),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    )
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .minimumInteractiveComponentSize()
+                .heightIn(min = 48.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = versionSevenTap,
+                )
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .testTag("app_update_version_trigger"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "Version $currentVersionName",
                 style = MaterialTheme.typography.labelMedium,
                 color = Color(0xFF6B7280),
             )

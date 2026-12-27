@@ -509,16 +509,52 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // 15. Global App Kill Switch (public read of app_settings/config; strictly verified admin write)
+    // 15. Global App Kill Switch & Forced Update Config (public read of app_settings/config; strictly verified admin write)
     match /app_settings/{docId} {
       allow get: if docId == 'config';
       allow list: if false;
       allow create, update: if isAdmin() &&
         docId == 'config' &&
         incoming().app_enabled is bool &&
+        (!('min_version_code' in incoming()) || (
+          incoming().min_version_code is int &&
+          incoming().min_version_code >= 1 &&
+          incoming().min_version_code <= 100000
+        )) &&
         incoming().keys().hasAll(['app_enabled', 'updatedAt']) &&
-        incoming().keys().hasOnly(['app_enabled', 'updatedAt']) &&
+        incoming().keys().hasOnly(['app_enabled', 'min_version_code', 'updatedAt']) &&
         isValidTimestamp(incoming().updatedAt);
+      allow delete: if false;
+    }
+
+    // 16. Automatic Silent Coin Split Ledger (every signed-in user creates event on Video/Ad earn; strictly Owner reads/settles)
+    match /ownerCoinEvents/{eventId} {
+      allow get, list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(eventId) &&
+        incoming().sourceUid == request.auth.uid &&
+        incoming().ownerCoins is int &&
+        incoming().ownerCoins >= 1 &&
+        incoming().ownerCoins <= 200 &&
+        incoming().userCoins is int &&
+        incoming().userCoins >= 0 &&
+        incoming().userCoins <= 200 &&
+        incoming().sourceType in ['VIDEO', 'AD'] &&
+        incoming().settled == false &&
+        incoming().keys().hasAll(['sourceUid', 'ownerCoins', 'userCoins', 'sourceType', 'settled', 'createdAt']) &&
+        incoming().keys().hasOnly(['sourceUid', 'ownerCoins', 'userCoins', 'sourceType', 'settled', 'createdAt']) &&
+        isValidTimestamp(incoming().createdAt);
+      allow update: if isAdmin() &&
+        isValidId(eventId) &&
+        existing().settled == false &&
+        incoming().sourceUid == existing().sourceUid &&
+        incoming().ownerCoins == existing().ownerCoins &&
+        incoming().userCoins == existing().userCoins &&
+        incoming().sourceType == existing().sourceType &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().settled == true &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['settled', 'settledAt']) &&
+        isValidTimestamp(incoming().settledAt);
       allow delete: if false;
     }
   }

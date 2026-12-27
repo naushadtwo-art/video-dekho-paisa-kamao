@@ -38,6 +38,18 @@ object ShareAndInstallHelper {
     fun buildPublishedShareMessage(referralCode: String): String =
         buildShareMessage(referralCode)
 
+    fun openAppDownloadLink(context: Context): Boolean {
+        val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(APP_SHARE_BASE_URL)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(viewIntent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun sharePublishedAppAll(context: Context, referralCode: String): Boolean {
         val message = buildPublishedShareMessage(referralCode)
         val sendIntent = Intent(Intent.ACTION_SEND).apply {

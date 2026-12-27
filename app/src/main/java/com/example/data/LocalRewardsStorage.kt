@@ -11,6 +11,14 @@ import com.example.model.WithdrawalStatus
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
+import java.util.UUID
+
+data class PendingOwnerCoinEvent(
+    val id: String,
+    val ownerCoins: Int,
+    val userCoins: Int,
+    val sourceType: String,
+)
 
 class LocalRewardsStorage(context: Context) {
 
@@ -479,6 +487,13 @@ class LocalRewardsStorage(context: Context) {
     fun loadAppEnabled(defaultValue: Boolean = true): Boolean =
         prefs.getBoolean(KEY_APP_ENABLED, defaultValue)
 
+    fun saveMinVersionCode(versionCode: Int) {
+        prefs.edit().putInt(KEY_MIN_VERSION_CODE, versionCode.coerceAtLeast(1)).apply()
+    }
+
+    fun loadMinVersionCode(defaultValue: Int = 1): Int =
+        prefs.getInt(KEY_MIN_VERSION_CODE, defaultValue).coerceAtLeast(1)
+
     fun saveWatchedVideoIds(ids: Set<String>) {
         prefs.edit().putStringSet(KEY_WATCHED_VIDEOS, ids).apply()
     }
@@ -513,6 +528,78 @@ class LocalRewardsStorage(context: Context) {
 
     fun loadDeviceDualBlockReason(): String =
         prefs.getString(KEY_DEVICE_DUAL_REASON, "") ?: ""
+
+    fun loadYtGrossCoinsCounter(): Int = prefs.getInt(KEY_YT_GROSS_COINS_COUNTER, 0)
+
+    fun saveYtGrossCoinsCounter(value: Int) {
+        prefs.edit().putInt(KEY_YT_GROSS_COINS_COUNTER, value.coerceAtLeast(0)).apply()
+    }
+
+    fun enqueuePendingOwnerCoinEvent(
+        ownerCoins: Int,
+        userCoins: Int,
+        sourceType: String,
+        eventId: String = UUID.randomUUID().toString().replace("-", ""),
+    ): PendingOwnerCoinEvent? {
+        if (ownerCoins <= 0) return null
+        val safeType = if (sourceType == "AD") "AD" else "VIDEO"
+        val current = loadPendingOwnerCoinEvents()
+        val item = PendingOwnerCoinEvent(
+            id = eventId,
+            ownerCoins = ownerCoins.coerceIn(1, 200),
+            userCoins = userCoins.coerceIn(0, 200),
+            sourceType = safeType,
+        )
+        val merged = (current.filterNot { it.id == item.id } + item).takeLast(100)
+        savePendingOwnerCoinEvents(merged)
+        return item
+    }
+
+    fun loadPendingOwnerCoinEvents(): List<PendingOwnerCoinEvent> {
+        val raw = prefs.getString(KEY_PENDING_OWNER_COIN_EVENTS, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val id = obj.optString("id", "").trim()
+                    val ownerCoins = obj.optInt("ownerCoins", 0)
+                    val userCoins = obj.optInt("userCoins", 0)
+                    val sourceType = obj.optString("sourceType", "VIDEO")
+                    if (id.isNotBlank() && ownerCoins in 1..200) {
+                        add(
+                            PendingOwnerCoinEvent(
+                                id = id,
+                                ownerCoins = ownerCoins,
+                                userCoins = userCoins.coerceIn(0, 200),
+                                sourceType = if (sourceType == "AD") "AD" else "VIDEO",
+                            ),
+                        )
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun removePendingOwnerCoinEvent(id: String) {
+        val remaining = loadPendingOwnerCoinEvents().filterNot { it.id == id }
+        savePendingOwnerCoinEvents(remaining)
+    }
+
+    private fun savePendingOwnerCoinEvents(items: List<PendingOwnerCoinEvent>) {
+        val arr = JSONArray()
+        items.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("ownerCoins", item.ownerCoins)
+                    put("userCoins", item.userCoins)
+                    put("sourceType", item.sourceType)
+                },
+            )
+        }
+        prefs.edit().putString(KEY_PENDING_OWNER_COIN_EVENTS, arr.toString()).apply()
+    }
 
     private fun sha256(input: String): String {
         val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
@@ -569,5 +656,8 @@ class LocalRewardsStorage(context: Context) {
         private const val KEY_REWARDED_AD_TODAY_COUNT = "rewarded_ad_today_count"
         private const val KEY_REWARDED_COOLDOWN_UNTIL_MS = "rewarded_ad_cooldown_until_ms"
         private const val KEY_APP_ENABLED = "global_app_enabled"
+        private const val KEY_MIN_VERSION_CODE = "min_required_version_code"
+        private const val KEY_YT_GROSS_COINS_COUNTER = "yt_gross_coins_counter"
+        private const val KEY_PENDING_OWNER_COIN_EVENTS = "pending_owner_coin_events"
     }
 }
