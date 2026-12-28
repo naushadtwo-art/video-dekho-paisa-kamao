@@ -53,6 +53,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.ShareAndInstallHelper
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.example.model.AdPlacement
 import com.example.model.AdSubmissionItem
 import com.example.model.ManagedUserRecord
 import com.example.model.SubmissionStatus
@@ -317,12 +327,17 @@ fun PendingVideosQueueCard(
 @Composable
 fun PendingAdsQueueCard(
     submissions: List<AdSubmissionItem>,
-    onReview: (AdSubmissionItem, Boolean) -> Unit,
+    onApproveForPayment: (AdSubmissionItem) -> Unit = {},
+    onReview: (AdSubmissionItem, Boolean, String, String) -> Unit,
     onMarkFakeUtrAd: (AdSubmissionItem) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val pendingCount = submissions.count { it.status == SubmissionStatus.PENDING }
+    val pendingCount = submissions.count {
+        it.status == SubmissionStatus.PENDING_REVIEW ||
+            it.status == SubmissionStatus.PENDING ||
+            it.status == SubmissionStatus.PAYMENT_SUBMITTED
+    }
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -353,13 +368,13 @@ fun PendingAdsQueueCard(
                         tint = GoldHighlight,
                     )
                     Text(
-                        text = "Pending Ads ($pendingCount)",
+                        text = "Ad Requests ($pendingCount Action)",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                         color = Color.White,
                     )
                 }
                 Text(
-                    text = "Approve / Reject",
+                    text = "2-Step Check",
                     style = MaterialTheme.typography.labelSmall,
                     color = GoldHighlight,
                 )
@@ -373,14 +388,28 @@ fun PendingAdsQueueCard(
                 )
             } else {
                 submissions.forEach { item ->
-                    val isPending = item.status == SubmissionStatus.PENDING
+                    val needsContentCheck = item.status == SubmissionStatus.PENDING_REVIEW ||
+                        item.status == SubmissionStatus.PENDING
+                    val awaitingPayment = item.status == SubmissionStatus.AWAITING_PAYMENT
+                    val needsPaymentCheck = item.status == SubmissionStatus.PAYMENT_SUBMITTED
+
+                    var chosenPlacement by rememberSaveable(item.id) { mutableStateOf(AdPlacement.ALL) }
+                    var mediaUrlDraft by rememberSaveable(item.id) { mutableStateOf("") }
+
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("pending_ad_item_${item.id}"),
                         shape = RoundedCornerShape(14.dp),
                         color = Color(0xFF141414),
-                        border = BorderStroke(1.dp, if (isPending) GoldBright else Color(0xFF3F3F46)),
+                        border = BorderStroke(
+                            1.dp,
+                            when {
+                                needsContentCheck || needsPaymentCheck -> GoldBright
+                                awaitingPayment -> Color(0xFF25D366)
+                                else -> Color(0xFF3F3F46)
+                            },
+                        ),
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
@@ -399,11 +428,32 @@ fun PendingAdsQueueCard(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    if (item.submitterName.isNotBlank()) {
+                                        Text(
+                                            text = "Naam: ${item.submitterName}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFFD1D5DB),
+                                        )
+                                    }
                                     Text(
-                                        text = "Mobile: ${item.contactNumber} • ${extractAdDaysLabel(item.planLabel)} • ${extractAdPriceLabel(item.planLabel)}",
+                                        text = "Mobile: ${item.contactNumber} • ${item.planLabel}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = GoldHighlight,
                                     )
+                                    if (item.adType.isNotBlank() || item.tagline.isNotBlank()) {
+                                        Text(
+                                            text = "Vishay: ${item.adType.ifBlank { item.tagline }}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = Color.White,
+                                        )
+                                    }
+                                    if (item.messageText.isNotBlank()) {
+                                        Text(
+                                            text = "Message: ${item.messageText}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFFD1D5DB),
+                                        )
+                                    }
                                     if (item.utrNumber.isNotBlank()) {
                                         Surface(
                                             color = Color(0xFF1F1600),
@@ -412,7 +462,7 @@ fun PendingAdsQueueCard(
                                             modifier = Modifier.padding(top = 2.dp),
                                         ) {
                                             Text(
-                                                text = "UTR / Transaction ID: ${item.utrNumber}",
+                                                text = "UTR: ${item.utrNumber}",
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                                                 color = GoldHighlight,
                                                 modifier = Modifier
@@ -423,88 +473,182 @@ fun PendingAdsQueueCard(
                                     }
                                     if (item.mediaSummary.isNotBlank()) {
                                         Text(
-                                            text = "Ad Media: ${item.mediaSummary}",
+                                            text = "Media: ${item.mediaSummary}",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                             color = Color(0xFF86EFAC),
-                                        )
-                                    }
-                                    if (item.tagline.isNotBlank()) {
-                                        Text(
-                                            text = item.tagline,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFFD1D5DB),
-                                            maxLines = 2,
                                         )
                                     }
                                 }
                                 StatusPill(status = item.status)
                             }
 
-                            if (isPending) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(
-                                        onClick = { onReview(item, true) },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(48.dp)
-                                            .testTag("approve_ad_${item.id}"),
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Color(0xFF25D366),
-                                            contentColor = Color.Black,
-                                        ),
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.admin_payment_approve_cta),
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = { onReview(item, false) },
+                            when {
+                                needsContentCheck -> {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = { onApproveForPayment(item) },
                                             modifier = Modifier
-                                                .weight(1f)
+                                                .fillMaxWidth()
                                                 .height(48.dp)
-                                                .testTag("reject_ad_${item.id}"),
+                                                .testTag("approve_content_unlock_payment_${item.id}"),
                                             shape = RoundedCornerShape(12.dp),
-                                            border = BorderStroke(1.dp, Color(0xFFF87171)),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = Color(0xFF25D366),
+                                                contentColor = Color.Black,
+                                            ),
                                         ) {
                                             Text(
-                                                text = stringResource(R.string.admin_payment_reject_cta),
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = Color(0xFFFCA5A5),
+                                                text = "Check OK — Payment Kholo",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
                                                 maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
-                                        OutlinedButton(
-                                            onClick = {
-                                                ShareAndInstallHelper.openWhatsAppChat(
-                                                    context = context,
-                                                    phone10Digits = item.contactNumber.filter(Char::isDigit).takeLast(10)
-                                                        .ifBlank { ShareAndInstallHelper.OWNER_CONTACT_NUMBER },
-                                                    message = "Namaste ${item.companyName}, aapke Ad (${item.planLabel}) ke baare me baat karni thi.",
-                                                )
-                                            },
-                                            modifier = Modifier.height(48.dp),
-                                            shape = RoundedCornerShape(12.dp),
-                                            border = BorderStroke(1.dp, Color(0xFF25D366)),
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Chat,
-                                                contentDescription = "WhatsApp",
-                                                tint = Color(0xFF4ADE80),
-                                                modifier = Modifier.size(18.dp),
-                                            )
+                                            OutlinedButton(
+                                                onClick = { onReview(item, false, AdPlacement.ALL, "") },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(48.dp)
+                                                    .testTag("reject_ad_${item.id}"),
+                                                shape = RoundedCornerShape(12.dp),
+                                                border = BorderStroke(1.dp, Color(0xFFF87171)),
+                                            ) {
+                                                Text(
+                                                    text = "Cancel (No Payment)",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = Color(0xFFFCA5A5),
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    ShareAndInstallHelper.openWhatsAppChat(
+                                                        context = context,
+                                                        phone10Digits = item.contactNumber.filter(Char::isDigit).takeLast(10)
+                                                            .ifBlank { ShareAndInstallHelper.OWNER_CONTACT_NUMBER },
+                                                        message = "Namaste ${item.companyName}, aapke Ad/Video review ke baare me baat karni thi.",
+                                                    )
+                                                },
+                                                modifier = Modifier.height(48.dp),
+                                                shape = RoundedCornerShape(12.dp),
+                                                border = BorderStroke(1.dp, Color(0xFF25D366)),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Chat,
+                                                    contentDescription = "WhatsApp",
+                                                    tint = Color(0xFF4ADE80),
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }
-                            } else {
+
+                                awaitingPayment -> {
+                                    Text(
+                                        text = "Payment khula hai — User ke payment & UTR ka intezaar hai.",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = Color(0xFF86EFAC),
+                                    )
+                                }
+
+                                needsPaymentCheck -> {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = "Ad Kahan Dikhega:",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = GoldHighlight,
+                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            AdPlacement.allOptions.forEach { (code, label) ->
+                                                FilterChip(
+                                                    selected = chosenPlacement == code,
+                                                    onClick = { chosenPlacement = code },
+                                                    label = { Text(label, maxLines = 1) },
+                                                    modifier = Modifier.height(48.dp),
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = GoldBright,
+                                                        selectedLabelColor = Color.Black,
+                                                        containerColor = Color(0xFF262626),
+                                                        labelColor = Color.White,
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                        OutlinedTextField(
+                                            value = mediaUrlDraft,
+                                            onValueChange = { mediaUrlDraft = it },
+                                            label = { Text("Video/Ad Link (Optional)") },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(12.dp),
+                                        )
+                                        Button(
+                                            onClick = { onReview(item, true, chosenPlacement, mediaUrlDraft.trim()) },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                                .testTag("approve_ad_${item.id}"),
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = Color(0xFF25D366),
+                                                contentColor = Color.Black,
+                                            ),
+                                        ) {
+                                            Text(
+                                                text = "FINAL APPROVE — Ad Chalao",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                                maxLines = 1,
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = { onReview(item, false, AdPlacement.ALL, "") },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(48.dp)
+                                                    .testTag("reject_ad_${item.id}"),
+                                                shape = RoundedCornerShape(12.dp),
+                                                border = BorderStroke(1.dp, Color(0xFFF87171)),
+                                            ) {
+                                                Text(
+                                                    text = "Reject",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = Color(0xFFFCA5A5),
+                                                )
+                                            }
+                                            OutlinedButton(
+                                                onClick = { onMarkFakeUtrAd(item) },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(48.dp)
+                                                    .testTag("fake_utr_ad_${item.id}"),
+                                                shape = RoundedCornerShape(12.dp),
+                                                border = BorderStroke(1.dp, Color(0xFFEF4444)),
+                                            ) {
+                                                Text(
+                                                    text = "Fake UTR Block",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = Color(0xFFFCA5A5),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (!needsContentCheck) {
                                 OutlinedButton(
                                     onClick = {
                                         ShareAndInstallHelper.openWhatsAppChat(
@@ -514,7 +658,9 @@ fun PendingAdsQueueCard(
                                             message = "Namaste ${item.companyName}, aapke Ad (${item.planLabel}) ke baare me baat karni thi.",
                                         )
                                     },
-                                    modifier = Modifier.height(48.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp),
                                     shape = RoundedCornerShape(12.dp),
                                     border = BorderStroke(1.dp, Color(0xFF25D366)),
                                 ) {
@@ -524,30 +670,11 @@ fun PendingAdsQueueCard(
                                         tint = Color(0xFF4ADE80),
                                         modifier = Modifier.size(18.dp),
                                     )
-                                }
-                            }
-
-                            if (isPending) {
-                                OutlinedButton(
-                                    onClick = { onMarkFakeUtrAd(item) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                        .testTag("fake_utr_ad_${item.id}"),
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, Color(0xFFEF4444)),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Block,
-                                        contentDescription = null,
-                                        tint = Color(0xFFFCA5A5),
-                                        modifier = Modifier.size(18.dp),
-                                    )
                                     Spacer(modifier = Modifier.size(6.dp))
                                     Text(
-                                        text = stringResource(R.string.ad_fake_utr_cta),
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = Color(0xFFFCA5A5),
+                                        text = "WhatsApp Chat",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = Color(0xFF86EFAC),
                                     )
                                 }
                             }
@@ -728,9 +855,14 @@ fun ManageUsersControlCard(
 private fun StatusPill(status: String) {
     val (bg, fg, label) = when (status) {
         SubmissionStatus.APPROVED -> Triple(Color(0xFF0F2E1A), Color(0xFF86EFAC), "LIVE")
+        SubmissionStatus.AWAITING_PAYMENT -> Triple(Color(0xFF0F2E1A), Color(0xFF86EFAC), "PAYMENT KHULA")
+        SubmissionStatus.PAYMENT_SUBMITTED -> Triple(Color(0xFF2B2100), GoldHighlight, "UTR CHECK")
         SubmissionStatus.BLOCKED_FAKE_UTR -> Triple(Color(0xFF7F1D1D), Color(0xFFFECACA), "FAKE UTR BLOCKED")
-        SubmissionStatus.REJECTED -> Triple(Color(0xFF450A0A), Color(0xFFFCA5A5), "REJECTED")
-        else -> Triple(Color(0xFF2B2100), GoldHighlight, "PENDING")
+        SubmissionStatus.REJECTED -> Triple(Color(0xFF450A0A), Color(0xFFFCA5A5), "CANCELLED")
+        SubmissionStatus.PENDING_REVIEW,
+        SubmissionStatus.PENDING,
+        -> Triple(Color(0xFF2B2100), GoldHighlight, "CHECK PENDING")
+        else -> Triple(Color(0xFF2B2100), GoldHighlight, "CHECK PENDING")
     }
     Surface(
         color = bg,
@@ -750,22 +882,34 @@ private fun StatusPill(status: String) {
 
 /**
  * Dedicated City Dost-style Malik Payment Approval screen ("NAYE PAYMENT CHECK KARO").
- * Displays every Pending Ad with Company Name, Mobile Number, Days, Amount, Transaction ID / UTR,
- * and Ad Photo/Video status, plus APPROVE and REJECT buttons.
+ * Supports the 2-step flow: content check (Check OK -> unlock payment / Cancel) and
+ * final payment/UTR verification (Final Approve / Reject / Fake UTR Block).
  */
 @Composable
 fun AdminPaymentApprovalPage(
     submissions: List<AdSubmissionItem>,
     onBack: () -> Unit,
-    onApprove: (AdSubmissionItem) -> Unit,
+    onApproveForPayment: (AdSubmissionItem) -> Unit = {},
+    onApprove: (AdSubmissionItem, String, String) -> Unit,
     onReject: (AdSubmissionItem) -> Unit,
     onMarkFakeUtrAd: (AdSubmissionItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
-    val sortedSubmissions = submissions.sortedBy { if (it.status == SubmissionStatus.PENDING) 0 else 1 }
-    val pendingCount = submissions.count { it.status == SubmissionStatus.PENDING }
+    val sortedSubmissions = submissions.sortedBy {
+        when (it.status) {
+            SubmissionStatus.PAYMENT_SUBMITTED -> 0
+            SubmissionStatus.PENDING_REVIEW, SubmissionStatus.PENDING -> 1
+            SubmissionStatus.AWAITING_PAYMENT -> 2
+            else -> 3
+        }
+    }
+    val pendingCount = submissions.count {
+        it.status == SubmissionStatus.PENDING_REVIEW ||
+            it.status == SubmissionStatus.PENDING ||
+            it.status == SubmissionStatus.PAYMENT_SUBMITTED
+    }
 
     Column(
         modifier = modifier
@@ -859,7 +1003,7 @@ fun AdminPaymentApprovalPage(
                                     color = Color.White,
                                 )
                                 Text(
-                                    text = "Jab koi advertiser paisa bhej ke 12-number UTR dalega, wo yaha dikhega.",
+                                    text = "Jab koi naya Ad review ya payment/UTR check ke liye aayega, wo yaha dikhega.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFFD1D5DB),
                                 )
@@ -868,7 +1012,10 @@ fun AdminPaymentApprovalPage(
                     }
                 } else {
                     items(sortedSubmissions, key = { "pay_check_${it.id}" }) { item ->
-                        val isPending = item.status == SubmissionStatus.PENDING
+                        val needsContentCheck = item.status == SubmissionStatus.PENDING_REVIEW ||
+                            item.status == SubmissionStatus.PENDING
+                        val needsPaymentCheck = item.status == SubmissionStatus.PAYMENT_SUBMITTED
+                        val isPending = needsContentCheck || needsPaymentCheck
                         val daysLabel = extractAdDaysLabel(item.planLabel)
                         val priceLabel = extractAdPriceLabel(item.planLabel)
                         Card(
@@ -911,14 +1058,20 @@ fun AdminPaymentApprovalPage(
                                         modifier = Modifier.padding(12.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
+                                        if (item.submitterName.isNotBlank()) {
+                                            PaymentDetailRow("Naam", item.submitterName)
+                                        }
                                         PaymentDetailRow("Company ka Naam", item.companyName)
                                         PaymentDetailRow("Mobile Number", item.contactNumber)
+                                        if (item.adType.isNotBlank()) {
+                                            PaymentDetailRow("Vishay", item.adType)
+                                        }
                                         PaymentDetailRow("Kitne Din ka Ad", daysLabel)
                                         PaymentDetailRow("Kitna Paisa", priceLabel, highlight = true)
                                         PaymentDetailRow(
                                             "Transaction ID / UTR",
-                                            item.utrNumber.ifBlank { "Nahi diya gaya" },
-                                            highlight = true,
+                                            item.utrNumber.ifBlank { "Abhi payment pending" },
+                                            highlight = item.utrNumber.isNotBlank(),
                                         )
                                         PaymentDetailRow(
                                             "Ad ki Photo / Video",
@@ -927,9 +1080,56 @@ fun AdminPaymentApprovalPage(
                                     }
                                 }
 
-                                if (isPending) {
+                                if (needsContentCheck) {
                                     Button(
-                                        onClick = { onApprove(item) },
+                                        onClick = { onApproveForPayment(item) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(52.dp)
+                                            .testTag("payment_unlock_${item.id}"),
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFF25D366),
+                                            contentColor = Color.Black,
+                                        ),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = null,
+                                            tint = Color.Black,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        Spacer(modifier = Modifier.size(6.dp))
+                                        Text(
+                                            text = "Check OK — Payment Kholo",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onReject(item) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(50.dp)
+                                            .testTag("payment_reject_${item.id}"),
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(1.5.dp, Color(0xFFF87171)),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = null,
+                                            tint = Color(0xFFFCA5A5),
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        Spacer(modifier = Modifier.size(6.dp))
+                                        Text(
+                                            text = "Cancel (No Payment)",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = Color(0xFFFCA5A5),
+                                        )
+                                    }
+                                } else if (needsPaymentCheck) {
+                                    Button(
+                                        onClick = { onApprove(item, AdPlacement.ALL, "") },
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(52.dp)
@@ -948,7 +1148,7 @@ fun AdminPaymentApprovalPage(
                                         )
                                         Spacer(modifier = Modifier.size(6.dp))
                                         Text(
-                                            text = stringResource(R.string.admin_payment_approve_cta),
+                                            text = "FINAL APPROVE — Ad Chalao",
                                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,

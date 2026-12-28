@@ -7,7 +7,6 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,22 +21,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Send
-import androidx.compose.material.icons.rounded.VideoCall
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,45 +59,67 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.ShareAndInstallHelper
+import com.example.model.AdSubmissionItem
 import com.example.model.VideoCategory
+import com.example.ui.components.AdSafetyNoticeBox
+import com.example.ui.components.AdSubmissionStatusAndPaymentSection
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldHighlight
 
 /**
- * Full-screen "APNI VIDEO LAGWAO" submission form.
- * Saves a PENDING request in Firestore for MALIK KA CONTROL approval AND opens WhatsApp (8791502271)
- * with the selected video attached. Video goes live strictly after Malik presses YES.
+ * Full-screen "Apni Video Lagwao / Apna Prachar Karwao" submission form.
+ * Strictly unified 5-step NO-UPFRONT-PAYMENT flow (identical to Brand Ads & Trailers):
+ * Step 1: Naam, Mobile Number, Company ka Naam, Ad/Trailer/Video info, Message, Photo/Video picker (NO payment UI).
+ * Step 2: Submit sends details to Owner's WhatsApp (8791502271) AND saves PENDING_REVIEW in Firestore.
+ * Step 3-5: Once Owner approves content (AWAITING_PAYMENT), payment (QR + UPI + UTR) unlocks below.
  */
 @Composable
 fun SubmitVideoScreen(
     onBack: () -> Unit,
     onSubmitToServer: (title: String, name: String, phone: String, category: VideoCategory, videoUrl: String) -> Unit,
+    myAdSubmissions: List<AdSubmissionItem> = emptyList(),
+    onSubmitAdForReview: (
+        name: String,
+        mobile: String,
+        company: String,
+        adType: String,
+        message: String,
+        mediaSummary: String,
+    ) -> Unit = { _, _, _, _, _, _ -> },
+    onSubmitPaymentUtr: (
+        submissionId: String,
+        companyName: String,
+        planLabel: String,
+        utrNumber: String,
+    ) -> Unit = { _, _, _, _ -> },
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
 
-    var title by rememberSaveable { mutableStateOf("") }
     var submitterName by rememberSaveable { mutableStateOf("") }
     var submitterPhone by rememberSaveable { mutableStateOf("") }
-    var videoUrl by rememberSaveable { mutableStateOf("") }
-    var selectedCategory by rememberSaveable { mutableStateOf(VideoCategory.COMEDY) }
-    var selectedVideoUriString by rememberSaveable { mutableStateOf<String?>(null) }
+    var companyName by rememberSaveable { mutableStateOf("") }
+    var adType by rememberSaveable { mutableStateOf("") }
+    var messageText by rememberSaveable { mutableStateOf("") }
+    var selectedMediaUriString by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedMediaIsVideo by rememberSaveable { mutableStateOf(false) }
     var errorText by rememberSaveable { mutableStateOf<String?>(null) }
     var submittedSuccess by rememberSaveable { mutableStateOf(false) }
 
-    val selectedVideoUri = remember(selectedVideoUriString) {
-        selectedVideoUriString?.let { Uri.parse(it) }
+    val selectedMediaUri = remember(selectedMediaUriString) {
+        selectedMediaUriString?.let { Uri.parse(it) }
     }
-    val categories = remember { VideoCategory.entries.filter { it != VideoCategory.ALL } }
 
     // Zero-permission Android Photo/Video Picker
-    val videoPicker = rememberLauncherForActivityResult(
+    val mediaPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri != null) {
-            selectedVideoUriString = uri.toString()
+            val mime = context.contentResolver.getType(uri).orEmpty()
+            selectedMediaIsVideo = mime.startsWith("video/")
+            selectedMediaUriString = uri.toString()
             submittedSuccess = false
         }
     }
@@ -138,7 +156,7 @@ fun SubmitVideoScreen(
                     color = Color.White,
                 )
                 Text(
-                    text = "Owner YES dabayega tabhi Video sabko dikhegi",
+                    text = "Pehle check, phir approval, phir payment",
                     style = MaterialTheme.typography.labelSmall,
                     color = GoldHighlight,
                 )
@@ -158,6 +176,17 @@ fun SubmitVideoScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                // Step 3-5 status & Owner-unlocked payment section
+                if (myAdSubmissions.isNotEmpty()) {
+                    item {
+                        AdSubmissionStatusAndPaymentSection(
+                            submissions = myAdSubmissions,
+                            onSubmitPaymentUtr = onSubmitPaymentUtr,
+                            onShowMessage = onShowMessage,
+                        )
+                    }
+                }
+
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -172,27 +201,15 @@ fun SubmitVideoScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Text(
-                                text = stringResource(R.string.submit_video_subtitle),
+                                text = "Is samay koi payment nahi dena hai. Apni details aur video/photo bhejein — Owner check aur approval ke baad hi payment khulega.",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = Color.White,
                             )
 
                             OutlinedTextField(
-                                value = title,
-                                onValueChange = { title = it; errorText = null; submittedSuccess = false },
-                                label = { Text("Video ka Title") },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("submit_video_title_input"),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = darkFieldColors(),
-                            )
-
-                            OutlinedTextField(
                                 value = submitterName,
                                 onValueChange = { submitterName = it; errorText = null; submittedSuccess = false },
-                                label = { Text("Aapka Naam") },
+                                label = { Text(stringResource(R.string.brand_contact_field_name)) },
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -204,11 +221,11 @@ fun SubmitVideoScreen(
                             OutlinedTextField(
                                 value = submitterPhone,
                                 onValueChange = { input ->
-                                    submitterPhone = input.filter { it.isDigit() || it == '+' }.take(14)
+                                    submitterPhone = input.filter { it.isDigit() }.take(10)
                                     errorText = null
                                     submittedSuccess = false
                                 },
-                                label = { Text("Mobile / WhatsApp Number") },
+                                label = { Text(stringResource(R.string.brand_contact_field_mobile)) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                 modifier = Modifier
@@ -218,45 +235,47 @@ fun SubmitVideoScreen(
                                 colors = darkFieldColors(),
                             )
 
-                            Row(
+                            OutlinedTextField(
+                                value = companyName,
+                                onValueChange = { companyName = it; errorText = null; submittedSuccess = false },
+                                label = { Text(stringResource(R.string.brand_contact_field_company)) },
+                                singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                categories.forEach { cat ->
-                                    FilterChip(
-                                        selected = selectedCategory == cat,
-                                        onClick = { selectedCategory = cat },
-                                        label = { Text(cat.label) },
-                                        modifier = Modifier.height(48.dp),
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = GoldBright,
-                                            selectedLabelColor = Color.Black,
-                                            containerColor = Color(0xFF262626),
-                                            labelColor = Color.White,
-                                        ),
-                                    )
-                                }
-                            }
+                                    .testTag("submit_video_company_input"),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = darkFieldColors(),
+                            )
 
                             OutlinedTextField(
-                                value = videoUrl,
-                                onValueChange = { videoUrl = it; errorText = null },
-                                label = { Text("Video Link (YouTube / Drive — Optional)") },
+                                value = adType,
+                                onValueChange = { adType = it; errorText = null; submittedSuccess = false },
+                                label = { Text(stringResource(R.string.brand_contact_field_ad_type)) },
                                 singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("submit_video_url_input"),
+                                    .testTag("submit_video_title_input"),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = darkFieldColors(),
+                            )
+
+                            OutlinedTextField(
+                                value = messageText,
+                                onValueChange = { messageText = it; errorText = null },
+                                label = { Text(stringResource(R.string.brand_contact_field_message)) },
+                                minLines = 2,
+                                maxLines = 4,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("submit_video_message_input"),
                                 shape = RoundedCornerShape(14.dp),
                                 colors = darkFieldColors(),
                             )
 
                             OutlinedButton(
                                 onClick = {
-                                    videoPicker.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
+                                    mediaPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
                                     )
                                 },
                                 modifier = Modifier
@@ -267,19 +286,23 @@ fun SubmitVideoScreen(
                                 border = BorderStroke(1.5.dp, Color.White),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.VideoCall,
+                                    imageVector = if (selectedMediaIsVideo) Icons.Rounded.VideoFile else Icons.Rounded.AddPhotoAlternate,
                                     contentDescription = null,
                                     tint = GoldHighlight,
                                     modifier = Modifier.size(22.dp),
                                 )
                                 Text(
-                                    text = if (selectedVideoUri != null) "  Video Badlo" else "  Gallery Se Video Chuno",
+                                    text = when {
+                                        selectedMediaUri != null && selectedMediaIsVideo -> "  Video Badlein"
+                                        selectedMediaUri != null -> "  Photo Badlein"
+                                        else -> "  Video / Photo Chunein"
+                                    },
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                     color = Color.White,
                                 )
                             }
 
-                            if (selectedVideoUri != null) {
+                            if (selectedMediaUri != null) {
                                 Surface(
                                     color = Color(0xFF0F2E1A),
                                     shape = RoundedCornerShape(12.dp),
@@ -298,17 +321,17 @@ fun SubmitVideoScreen(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.VideoFile,
+                                                imageVector = Icons.Rounded.CheckCircle,
                                                 contentDescription = null,
                                                 tint = Color(0xFF4ADE80),
                                             )
                                             Text(
-                                                text = "Video select ho gaya!",
+                                                text = if (selectedMediaIsVideo) "Video select ho gaya!" else "Photo select ho gaya!",
                                                 color = Color.White,
                                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                             )
                                         }
-                                        IconButton(onClick = { selectedVideoUriString = null }) {
+                                        IconButton(onClick = { selectedMediaUriString = null; selectedMediaIsVideo = false }) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Close,
                                                 contentDescription = "Hatao",
@@ -318,6 +341,9 @@ fun SubmitVideoScreen(
                                     }
                                 }
                             }
+
+                            // Clear safety rules — NO payment/QR/UPI/UTR in Step 1!
+                            AdSafetyNoticeBox()
 
                             if (errorText != null) {
                                 Text(
@@ -345,7 +371,7 @@ fun SubmitVideoScreen(
                                             tint = Color(0xFF4ADE80),
                                         )
                                         Text(
-                                            text = "Request Owner ke paas Pending list me bhej di gayi hai! Owner YES dabayega tabhi sabko dikhegi.",
+                                            text = "Form check ke liye bhej diya gaya! Owner check karke approval dega, tabhi payment khulega.",
                                             color = Color.White,
                                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                                         )
@@ -355,29 +381,37 @@ fun SubmitVideoScreen(
 
                             Button(
                                 onClick = {
-                                    val t = title.trim()
                                     val n = submitterName.trim()
                                     val p = submitterPhone.filter { it.isDigit() }
+                                    val c = companyName.trim()
+                                    val a = adType.trim()
+                                    val mediaSummary = when {
+                                        selectedMediaUri != null && selectedMediaIsVideo -> "Video Chuna Gaya"
+                                        selectedMediaUri != null -> "Photo Chuna Gaya"
+                                        else -> "WhatsApp par attach karenge"
+                                    }
                                     when {
-                                        t.length < 2 -> errorText = "Video ka Title likhein."
                                         n.length < 2 -> errorText = "Apna Naam likhein."
-                                        p.length < 10 -> errorText = "Sahi 10-digit Mobile Number daalein."
-                                        selectedVideoUri == null && videoUrl.trim().isEmpty() ->
-                                            errorText = "Gallery se Video chunein ya Video Link daalein."
+                                        p.length != 10 -> errorText = "Sahi 10-digit Mobile Number daalein."
+                                        c.length < 2 -> errorText = "Company ka Naam likhein."
+                                        a.length < 2 -> errorText = "Batayein Ad / Trailer / Video kis cheez ka hai."
                                         else -> {
                                             errorText = null
-                                            onSubmitToServer(t, n, submitterPhone.trim(), selectedCategory, videoUrl.trim())
-                                            ShareAndInstallHelper.sendVideoSubmissionWithMedia(
+                                            onSubmitAdForReview(n, p, c, a, messageText.trim(), mediaSummary)
+                                            ShareAndInstallHelper.sendAdReviewRequestWhatsApp(
                                                 context = context,
-                                                title = t,
-                                                submitterName = n,
-                                                submitterPhone = submitterPhone.trim(),
-                                                categoryLabel = selectedCategory.label,
-                                                videoUrl = videoUrl.trim(),
-                                                mediaUri = selectedVideoUri,
+                                                sourceLabel = "Apni Video Lagwao / Apna Prachar Karwao",
+                                                name = n,
+                                                mobileNumber = p,
+                                                companyName = c,
+                                                adType = a,
+                                                messageText = messageText.trim(),
+                                                mediaUri = selectedMediaUri,
+                                                isVideo = selectedMediaIsVideo,
+                                                mediaSummary = mediaSummary,
                                             )
                                             submittedSuccess = true
-                                            onShowMessage("Video Owner approval ke liye bhej di gayi hai!")
+                                            onShowMessage("Form check ke liye bhej diya gaya! Approval ke baad payment khulega.")
                                         }
                                     }
                                 },
@@ -398,7 +432,7 @@ fun SubmitVideoScreen(
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Text(
-                                    text = "  Owner Ko Video Bhejo",
+                                    text = "  ${stringResource(R.string.brand_contact_submit_cta)}",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                                 )
                             }

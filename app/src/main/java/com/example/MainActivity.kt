@@ -557,6 +557,7 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                                         onSaveAdMobIds = viewModel::updateAdMobIds,
                                         onSetupPin = viewModel::setupAdminPin,
                                         onUnlockWithPin = viewModel::unlockAdminWithPin,
+                                        onChangePassword = viewModel::changeAdminPassword,
                                         onLockPanel = viewModel::lockAdminPanel,
                                         onSaveSettings = viewModel::saveAdminPayoutSettings,
                                         onWithdrawClick = {
@@ -583,9 +584,18 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                                                 viewModel.toggleRealVideoActive(videoId, active)
                                             }
                                         },
-                                        onPublishCompanyAd = { name, tagline, contact, plan, coins ->
+                                        onPublishCompanyAd = { name, tagline, contact, plan, coins, mediaUrl, placement, durationDays ->
                                             requireSignInThenRun {
-                                                viewModel.publishRealCompanyAd(name, tagline, contact, plan, coins)
+                                                viewModel.publishRealCompanyAd(
+                                                    companyName = name,
+                                                    tagline = tagline,
+                                                    contactOrUrl = contact,
+                                                    planLabel = plan,
+                                                    rewardCoinsPerView = coins,
+                                                    mediaUrl = mediaUrl,
+                                                    placement = placement,
+                                                    durationDays = durationDays,
+                                                )
                                             }
                                         },
                                         onDeleteCompanyAd = { adId ->
@@ -603,9 +613,19 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                                                 viewModel.reviewVideoSubmission(item, approve)
                                             }
                                         },
-                                        onReviewAdSubmission = { item, approve ->
+                                        onApproveAdForPayment = { item ->
                                             requireSignInThenRun {
-                                                viewModel.reviewAdSubmission(item, approve)
+                                                viewModel.approveAdForPayment(item)
+                                            }
+                                        },
+                                        onReviewAdSubmission = { item, approve, placement, mediaUrl ->
+                                            requireSignInThenRun {
+                                                viewModel.reviewAdSubmission(
+                                                    item = item,
+                                                    approve = approve,
+                                                    placement = placement,
+                                                    mediaUrl = mediaUrl,
+                                                )
                                             }
                                         },
                                         onMarkFakeUtrAd = { item ->
@@ -637,6 +657,25 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                                     onSubmitToServer = { title, name, phone, cat, url ->
                                         viewModel.submitVideoForApproval(title, name, phone, cat, url)
                                     },
+                                    myAdSubmissions = uiState.myAdSubmissions,
+                                    onSubmitAdForReview = { name, mobile, company, adType, message, mediaSummary ->
+                                        viewModel.submitAdContentForReview(
+                                            submitterName = name,
+                                            contactNumber = mobile,
+                                            companyName = company,
+                                            adType = adType,
+                                            messageText = message,
+                                            mediaSummary = mediaSummary,
+                                        )
+                                    },
+                                    onSubmitPaymentUtr = { subId, company, plan, utr ->
+                                        viewModel.submitAdPaymentUtr(
+                                            submissionId = subId,
+                                            companyName = company,
+                                            planLabel = plan,
+                                            utrNumber = utr,
+                                        )
+                                    },
                                     onShowMessage = viewModel::showInfoToast,
                                 )
                             } else if (showBrandPartnerPage) {
@@ -663,15 +702,22 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                                     initialAdOwnerType = AdOwnerType.entries.firstOrNull { it.name == selectedAdOwnerTypeName }
                                         ?: AdOwnerType.SELF,
                                     myAdSubmissions = uiState.myAdSubmissions,
-                                    onSubmitAdToServer = { name, phone, plan, tagline, utr, mediaSummary ->
-                                        viewModel.submitAdForApproval(
-                                            companyName = name,
-                                            contactNumber = phone,
-                                            planLabel = plan,
-                                            tagline = tagline,
-                                            utrNumber = utr,
+                                    onSubmitAdForReview = { name, mobile, company, adType, message, mediaSummary ->
+                                        viewModel.submitAdContentForReview(
+                                            submitterName = name,
+                                            contactNumber = mobile,
+                                            companyName = company,
+                                            adType = adType,
+                                            messageText = message,
                                             mediaSummary = mediaSummary,
-                                            requireUtr = true,
+                                        )
+                                    },
+                                    onSubmitAdPaymentUtr = { subId, company, plan, utr ->
+                                        viewModel.submitAdPaymentUtr(
+                                            submissionId = subId,
+                                            companyName = company,
+                                            planLabel = plan,
+                                            utrNumber = utr,
                                         )
                                     },
                                 )
@@ -807,6 +853,24 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                                             onSelectHomeCategory = viewModel::selectHomeFeedCategory,
                                             onRetryFeed = viewModel::retryFeedLoad,
                                             onRetryLoadMoreFeed = { viewModel.loadMoreFeedVideos(forceRetry = true) },
+                                            onSubmitAdForReview = { name, mobile, company, adType, message, mediaSummary ->
+                                                viewModel.submitAdContentForReview(
+                                                    submitterName = name,
+                                                    contactNumber = mobile,
+                                                    companyName = company,
+                                                    adType = adType,
+                                                    messageText = message,
+                                                    mediaSummary = mediaSummary,
+                                                )
+                                            },
+                                            onSubmitAdPaymentUtr = { subId, company, plan, utr ->
+                                                viewModel.submitAdPaymentUtr(
+                                                    submissionId = subId,
+                                                    companyName = company,
+                                                    planLabel = plan,
+                                                    utrNumber = utr,
+                                                )
+                                            },
                                             listState = homeListState,
                                         )
 
@@ -898,6 +962,24 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                                             onYouTubeSearchClear = viewModel::clearYouTubeSearch,
                                             onOpenYouTubeVideo = viewModel::openYouTubeVideo,
                                             onLoadMoreVideos = viewModel::loadMoreFeedVideos,
+                                            onSubmitAdForReview = { name, mobile, company, adType, message, mediaSummary ->
+                                                viewModel.submitAdContentForReview(
+                                                    submitterName = name,
+                                                    contactNumber = mobile,
+                                                    companyName = company,
+                                                    adType = adType,
+                                                    messageText = message,
+                                                    mediaSummary = mediaSummary,
+                                                )
+                                            },
+                                            onSubmitAdPaymentUtr = { subId, company, plan, utr ->
+                                                viewModel.submitAdPaymentUtr(
+                                                    submissionId = subId,
+                                                    companyName = company,
+                                                    planLabel = plan,
+                                                    utrNumber = utr,
+                                                )
+                                            },
                                             listState = homeListState,
                                         )
                                     }

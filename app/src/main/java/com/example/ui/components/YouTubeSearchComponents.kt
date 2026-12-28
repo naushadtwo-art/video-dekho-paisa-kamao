@@ -174,24 +174,6 @@ fun YouTubeHomeSearchBar(
                     }
                 }
             }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(horizontal = 4.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MonetizationOn,
-                    contentDescription = null,
-                    tint = GoldHighlight,
-                    modifier = Modifier.size(15.dp),
-                )
-                Text(
-                    text = stringResource(R.string.yt_search_coin_rate),
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFF86EFAC),
-                )
-            }
         }
     }
 }
@@ -237,20 +219,6 @@ fun YouTubeSearchResultCard(
                         contentDescription = stringResource(R.string.cd_play_video),
                         tint = GoldBright,
                         modifier = Modifier.size(34.dp),
-                    )
-                }
-                Surface(
-                    color = Color.Black.copy(alpha = 0.85f),
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(10.dp),
-                ) {
-                    Text(
-                        text = "+${YouTubeWatchCoinPolicy.COINS_PER_STEP} Coin / ${YouTubeWatchCoinPolicy.SECONDS_PER_COIN}s",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = GoldHighlight,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
             }
@@ -348,11 +316,6 @@ fun YouTubeCompactRelatedCard(
                     color = Color(0xFFD1D5DB),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "+${YouTubeWatchCoinPolicy.COINS_PER_STEP} Coin / ${YouTubeWatchCoinPolicy.SECONDS_PER_COIN}s",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFF86EFAC),
                 )
             }
         }
@@ -507,8 +470,9 @@ fun ShortsAdsTwoColumnSection(
     modifier: Modifier = Modifier,
 ) {
     val cleanQ = searchQuery.trim().lowercase()
+    val nowMs = System.currentTimeMillis()
     val mappedCompanyAds = companyAds
-        .filter { it.active }
+        .filter { it.isLiveAt(nowMs) && it.matchesPlacement(com.example.model.AdPlacement.HOME_SHORTS) }
         .map { ad ->
             ShortsAdSlotItem(
                 id = "company_${ad.id}",

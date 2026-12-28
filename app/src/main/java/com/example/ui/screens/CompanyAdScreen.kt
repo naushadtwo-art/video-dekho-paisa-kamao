@@ -85,8 +85,9 @@ import com.example.model.AdOwnerType
 import com.example.model.AdSubmissionItem
 import com.example.model.SubmissionStatus
 import com.example.model.isPlausibleRealUtr
+import com.example.ui.components.AdSafetyNoticeBox
+import com.example.ui.components.AdSubmissionStatusAndPaymentSection
 import com.example.ui.components.OwnerContactCtaButton
-import com.example.ui.components.UpiQrPaymentCard
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldHighlight
 import kotlinx.coroutines.Dispatchers
@@ -112,6 +113,20 @@ fun CompanyAdScreen(
         utrNumber: String,
         mediaSummary: String,
     ) -> Unit = { _, _, _, _, _, _ -> },
+    onSubmitAdForReview: (
+        name: String,
+        mobile: String,
+        company: String,
+        adType: String,
+        message: String,
+        mediaSummary: String,
+    ) -> Unit = { _, _, _, _, _, _ -> },
+    onSubmitAdPaymentUtr: (
+        submissionId: String,
+        companyName: String,
+        planLabel: String,
+        utrNumber: String,
+    ) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
@@ -120,14 +135,15 @@ fun CompanyAdScreen(
 
     var selectedOwnerType by rememberSaveable(initialAdOwnerType) { mutableStateOf(initialAdOwnerType) }
     var selectedPlan by rememberSaveable { mutableStateOf(AdPlan.SEVEN_DAYS) }
+    var submitterName by rememberSaveable { mutableStateOf("") }
     var companyName by rememberSaveable { mutableStateOf("") }
     var contactNumber by rememberSaveable { mutableStateOf("") }
-    var utrNumber by rememberSaveable { mutableStateOf("") }
+    var adType by rememberSaveable { mutableStateOf("") }
+    var messageText by rememberSaveable { mutableStateOf("") }
     var formError by rememberSaveable { mutableStateOf<String?>(null) }
     var submittedBanner by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedMediaUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedMediaIsVideo by rememberSaveable { mutableStateOf(false) }
-    var showUpiPaymentQr by rememberSaveable { mutableStateOf(true) }
 
     val selectedMediaUri = remember(selectedMediaUriString) {
         selectedMediaUriString?.let { Uri.parse(it) }
@@ -307,73 +323,14 @@ fun CompanyAdScreen(
                     }
                 }
 
-                // Live Server Ad Payment & Approval Status (Pending / Approved / Rejected - Paisa nahi mila, dobara bhejo)
+                // Live Server 5-Step Status & Owner-Unlocked Payment Section
                 if (myAdSubmissions.isNotEmpty()) {
                     item {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("my_ad_submissions_status_list"),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                text = "Aapke Ad ka Payment Status",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = Color.White,
-                            )
-                            myAdSubmissions.take(4).forEach { sub ->
-                                val isRejected = sub.status == SubmissionStatus.REJECTED
-                                val isApproved = sub.status == SubmissionStatus.APPROVED
-                                val isBlocked = sub.status == SubmissionStatus.BLOCKED_FAKE_UTR
-                                val bg = when {
-                                    isApproved -> Color(0xFF0F2E1A)
-                                    isRejected || isBlocked -> Color(0xFF3B0D0D)
-                                    else -> Color(0xFF2B2000)
-                                }
-                                val borderCol = when {
-                                    isApproved -> Color(0xFF4ADE80)
-                                    isRejected || isBlocked -> Color(0xFFF87171)
-                                    else -> GoldBright
-                                }
-                                val statusHeading = when (sub.status) {
-                                    SubmissionStatus.APPROVED -> "APPROVED — Aapka Ad ab sabko dikh raha hai!"
-                                    SubmissionStatus.REJECTED -> stringResource(R.string.ad_rejected_retry_msg)
-                                    SubmissionStatus.BLOCKED_FAKE_UTR -> "Fake UTR ki wajah se Ad Block ho gaya hai!"
-                                    else -> stringResource(R.string.ad_submitted_for_approval)
-                                }
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("my_ad_status_card_${sub.id}"),
-                                    color = bg,
-                                    shape = RoundedCornerShape(16.dp),
-                                    border = BorderStroke(1.5.dp, borderCol),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Text(
-                                            text = statusHeading,
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = if (isRejected || isBlocked) Color(0xFFFCA5A5) else if (isApproved) Color(0xFF86EFAC) else GoldHighlight,
-                                        )
-                                        Text(
-                                            text = "${sub.companyName} • ${sub.planLabel}",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                            color = Color.White,
-                                        )
-                                        if (sub.utrNumber.isNotBlank()) {
-                                            Text(
-                                                text = "UTR / Transaction ID: ${sub.utrNumber}",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = Color(0xFFE5E7EB),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        AdSubmissionStatusAndPaymentSection(
+                            submissions = myAdSubmissions,
+                            onSubmitPaymentUtr = onSubmitAdPaymentUtr,
+                            onShowMessage = onShowMessage,
+                        )
                     }
                 }
 
@@ -497,6 +454,30 @@ fun CompanyAdScreen(
                             }
 
                             OutlinedTextField(
+                                value = submitterName,
+                                onValueChange = {
+                                    submitterName = it
+                                    formError = null
+                                    submittedBanner = null
+                                },
+                                label = { Text(stringResource(R.string.brand_contact_field_name)) },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("company_form_submitter_name_input"),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                    focusedBorderColor = GoldBright,
+                                    unfocusedBorderColor = Color(0xFF525252),
+                                    focusedLabelColor = GoldHighlight,
+                                    unfocusedLabelColor = Color(0xFFD1D5DB),
+                                    cursorColor = GoldBright,
+                                ),
+                            )
+
+                            OutlinedTextField(
                                 value = companyName,
                                 onValueChange = {
                                     companyName = it
@@ -523,7 +504,7 @@ fun CompanyAdScreen(
                             OutlinedTextField(
                                 value = contactNumber,
                                 onValueChange = { input ->
-                                    contactNumber = input.filter { it.isDigit() || it == '+' || it == ' ' }.take(14)
+                                    contactNumber = input.filter { it.isDigit() }.take(10)
                                     formError = null
                                     submittedBanner = null
                                 },
@@ -533,6 +514,51 @@ fun CompanyAdScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("company_form_phone_input"),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                    focusedBorderColor = GoldBright,
+                                    unfocusedBorderColor = Color(0xFF525252),
+                                    focusedLabelColor = GoldHighlight,
+                                    unfocusedLabelColor = Color(0xFFD1D5DB),
+                                    cursorColor = GoldBright,
+                                ),
+                            )
+
+                            OutlinedTextField(
+                                value = adType,
+                                onValueChange = {
+                                    adType = it
+                                    formError = null
+                                    submittedBanner = null
+                                },
+                                label = { Text(stringResource(R.string.brand_contact_field_ad_type)) },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("company_form_ad_type_input"),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                    focusedBorderColor = GoldBright,
+                                    unfocusedBorderColor = Color(0xFF525252),
+                                    focusedLabelColor = GoldHighlight,
+                                    unfocusedLabelColor = Color(0xFFD1D5DB),
+                                    cursorColor = GoldBright,
+                                ),
+                            )
+
+                            OutlinedTextField(
+                                value = messageText,
+                                onValueChange = { messageText = it },
+                                label = { Text(stringResource(R.string.brand_contact_field_message)) },
+                                minLines = 2,
+                                maxLines = 4,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("company_form_message_input"),
                                 shape = RoundedCornerShape(14.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedTextColor = Color.White,
@@ -724,200 +750,50 @@ fun CompanyAdScreen(
                                 }
                             }
 
-                            // Prominent prepayment banner: Pehle Paisa Bhejo, Tabhi Ad Chalega
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("company_prepay_banner"),
-                                color = Color(0xFF2B2000),
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.5.dp, GoldBright),
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.ad_prepay_banner),
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = GoldHighlight,
-                                        textAlign = TextAlign.Center,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.ad_30_percent_notice),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = Color(0xFF86EFAC),
-                                        textAlign = TextAlign.Center,
-                                    )
-                                }
-                            }
-
-                            // UPI se Paisa Bhejo Button -> Shows UPI ID + QR Code!
-                            OutlinedButton(
-                                onClick = { showUpiPaymentQr = !showUpiPaymentQr },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(52.dp)
-                                    .testTag("company_upi_pay_button"),
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.5.dp, Color(0xFF25D366)),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.QrCode2,
-                                    contentDescription = null,
-                                    tint = Color(0xFF4ADE80),
-                                    modifier = Modifier.size(22.dp),
-                                )
-                                Text(
-                                    text = "  ${stringResource(R.string.company_upi_pay_cta)}",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = Color(0xFF86EFAC),
-                                )
-                            }
-
-                            if (showUpiPaymentQr) {
-                                UpiQrPaymentCard(
-                                    amountRupees = selectedPlan.amountRupees,
-                                    planLabel = selectedPlan.label,
-                                    onShowMessage = onShowMessage,
-                                )
-                            }
-
-                            val cleanUtrCheck = utrNumber.trim().uppercase().filter { it.isLetterOrDigit() }
-                            val isValidUtrReady = cleanUtrCheck.length >= 12 && isPlausibleRealUtr(cleanUtrCheck)
-
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("company_utr_box"),
-                                shape = RoundedCornerShape(16.dp),
-                                color = Color(0xFF1F1600),
-                                border = BorderStroke(1.5.dp, if (isValidUtrReady) Color(0xFF4ADE80) else GoldBright),
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.ad_utr_box_title),
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = GoldHighlight,
-                                        )
-                                        Surface(
-                                            color = if (isValidUtrReady) Color(0xFF4ADE80) else Color(0xFF262626),
-                                            shape = RoundedCornerShape(50),
-                                        ) {
-                                            Text(
-                                                text = "${cleanUtrCheck.length}/12",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                                color = if (isValidUtrReady) Color.Black else Color.White,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                            )
-                                        }
-                                    }
-
-                                    Text(
-                                        text = stringResource(R.string.ad_utr_phonepe_hint),
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                        color = Color.White,
-                                    )
-
-                                    OutlinedTextField(
-                                        value = utrNumber,
-                                        onValueChange = { input ->
-                                            utrNumber = input.uppercase().filter { it.isLetterOrDigit() }.take(24)
-                                            formError = null
-                                            submittedBanner = null
-                                        },
-                                        label = { Text(stringResource(R.string.ad_utr_label)) },
-                                        placeholder = {
-                                            Text(
-                                                text = stringResource(R.string.ad_utr_hint),
-                                                color = Color(0xFF9CA3AF),
-                                            )
-                                        },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("company_form_utr_input"),
-                                        shape = RoundedCornerShape(14.dp),
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedTextColor = Color.White,
-                                            unfocusedTextColor = Color.White,
-                                            focusedBorderColor = GoldBright,
-                                            unfocusedBorderColor = Color(0xFF525252),
-                                            focusedLabelColor = GoldHighlight,
-                                            unfocusedLabelColor = Color(0xFFD1D5DB),
-                                            cursorColor = GoldBright,
-                                        ),
-                                    )
-
-                                    if (!isValidUtrReady) {
-                                        Text(
-                                            text = stringResource(R.string.ad_utr_required_note),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = Color(0xFFFCA5A5),
-                                        )
-                                    }
-                                }
-                            }
+                            // NO upfront payment/QR/UPI/UTR in Step 1!
+                            AdSafetyNoticeBox()
 
                             Button(
                                 onClick = {
+                                    val cleanSubmitter = submitterName.trim().ifBlank { companyName.trim() }
                                     val cleanName = companyName.trim()
                                     val cleanDigits = contactNumber.filter { it.isDigit() }
-                                    val cleanUtr = utrNumber.trim().uppercase()
+                                    val cleanAdType = adType.trim().ifBlank { "${selectedOwnerType.label} • ${selectedPlan.label}" }
                                     val mediaSummary = when {
                                         selectedMediaUri != null && selectedMediaIsVideo -> "Ad Video Chuna Gaya"
                                         selectedMediaUri != null -> "Ad Photo Chuna Gaya"
-                                        else -> "Sirf Details (WhatsApp pe dekhein)"
+                                        else -> "WhatsApp par attach karenge"
                                     }
                                     when {
-                                        cleanName.isEmpty() -> formError = errNameText
-                                        cleanDigits.length < 10 -> formError = errPhoneText
-                                        cleanUtr.length < 12 || !isPlausibleRealUtr(cleanUtr) ->
-                                            formError = "PhonePe se paisa bhej ke, uska 12 number wala UTR yaha dalo!"
+                                        cleanName.length < 2 -> formError = errNameText
+                                        cleanDigits.length != 10 -> formError = errPhoneText
                                         else -> {
                                             formError = null
-                                            onSubmitAdToServer(
+                                            onSubmitAdForReview(
+                                                cleanSubmitter,
+                                                cleanDigits,
                                                 cleanName,
-                                                contactNumber.trim(),
-                                                selectedPlan.label,
-                                                "${selectedOwnerType.label} • ${selectedPlan.label}",
-                                                cleanUtr,
+                                                cleanAdType,
+                                                messageText.trim(),
                                                 mediaSummary,
                                             )
-                                            val ok = ShareAndInstallHelper.sendAdInquiryWithMedia(
+                                            ShareAndInstallHelper.sendAdReviewRequestWhatsApp(
                                                 context = context,
+                                                sourceLabel = "Apna Prachar Karwao",
+                                                name = cleanSubmitter,
+                                                mobileNumber = cleanDigits,
                                                 companyName = cleanName,
-                                                contactNumber = contactNumber.trim(),
-                                                planLabel = selectedPlan.label,
+                                                adType = cleanAdType,
+                                                messageText = messageText.trim(),
                                                 mediaUri = selectedMediaUri,
                                                 isVideo = selectedMediaIsVideo,
-                                                adOwnerTypeLabel = selectedOwnerType.label,
-                                                utrNumber = cleanUtr,
+                                                mediaSummary = mediaSummary,
                                             )
-                                            submittedBanner = if (ok) {
-                                                "Tumhara Ad Owner ke paas Approval ke liye gaya hai (UTR: $cleanUtr)"
-                                            } else {
-                                                "Tumhara Ad Owner ke paas Approval ke liye gaya hai (UTR: $cleanUtr)"
-                                            }
-                                            onShowMessage("Tumhara Ad Owner ke paas Approval ke liye gaya hai")
+                                            submittedBanner = "Form check ke liye bhej diya gaya! Owner approval ke baad hi payment khulega."
+                                            onShowMessage("Form check ke liye bhej diya gaya! Approval ke baad payment khulega.")
                                         }
                                     }
                                 },
-                                enabled = isValidUtrReady,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(54.dp)
@@ -926,24 +802,22 @@ fun CompanyAdScreen(
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = GoldBright,
                                     contentColor = Color.Black,
-                                    disabledContainerColor = Color(0xFF262626),
-                                    disabledContentColor = Color(0xFF9CA3AF),
                                 ),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Send,
                                     contentDescription = null,
-                                    tint = if (isValidUtrReady) Color.Black else Color(0xFF9CA3AF),
+                                    tint = Color.Black,
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Text(
-                                    text = "  ${stringResource(R.string.ad_bhejo_cta)}",
+                                    text = "  ${stringResource(R.string.brand_contact_submit_cta)}",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                 )
                             }
 
                             Text(
-                                text = stringResource(R.string.company_form_note),
+                                text = stringResource(R.string.brand_contact_approval_notice),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFFD1D5DB),
                             )

@@ -363,7 +363,7 @@ fun VideosScreen(
                         if ((index + 1) % 3 == 0) {
                             item(key = "vid_inline_ad_$index") {
                                 InlineFeedAdCard(
-                                    activeAd = uiState.activeCompanyAd,
+                                    activeAd = uiState.activeInlineAd(),
                                     onWatchAd = onWatchCompanyAd,
                                     onWatchRewardedAd = onWatchRewardedAd,
                                     onContactForAd = onOpenCompanyAdPage,
@@ -383,7 +383,7 @@ fun VideosScreen(
                             if ((feedIdx + 1) % 3 == 0) {
                                 item(key = "vid_feed_ad_$feedIdx") {
                                     InlineFeedAdCard(
-                                        activeAd = uiState.activeCompanyAd,
+                                        activeAd = uiState.activeInlineAd(),
                                         onWatchAd = onWatchCompanyAd,
                                         onWatchRewardedAd = onWatchRewardedAd,
                                         onContactForAd = onOpenCompanyAdPage,

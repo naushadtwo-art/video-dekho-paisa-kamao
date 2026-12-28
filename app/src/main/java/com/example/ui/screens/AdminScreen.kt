@@ -109,6 +109,7 @@ fun AdminScreen(
     onSaveAdMobIds: (bannerId: String, interstitialId: String, rewardedId: String) -> Unit = { _, _, _ -> },
     onSetupPin: (pin: String, phone: String) -> Unit,
     onUnlockWithPin: (pin: String, phone: String) -> Unit,
+    onChangePassword: (current: String, newPass: String, confirm: String) -> String? = { _, _, _ -> null },
     onLockPanel: () -> Unit,
     onSaveSettings: (AdminPayoutSettings) -> Unit,
     onWithdrawClick: () -> Unit,
@@ -117,11 +118,21 @@ fun AdminScreen(
     onAddRealVideo: (title: String, artistOrHero: String, category: VideoCategory, videoUrl: String) -> Unit,
     onDeleteRealVideo: (String) -> Unit,
     onToggleVideoActive: (videoId: String, active: Boolean) -> Unit = { _, _ -> },
-    onPublishCompanyAd: (companyName: String, tagline: String, contactOrUrl: String, planLabel: String, rewardCoinsPerView: Int) -> Unit,
+    onPublishCompanyAd: (
+        companyName: String,
+        tagline: String,
+        contactOrUrl: String,
+        planLabel: String,
+        rewardCoinsPerView: Int,
+        mediaUrl: String,
+        placement: String,
+        durationDays: Int,
+    ) -> Unit,
     onDeleteCompanyAd: (String) -> Unit,
     onToggleAdActive: (adId: String, active: Boolean) -> Unit = { _, _ -> },
     onReviewVideoSubmission: (VideoSubmissionItem, Boolean) -> Unit = { _, _ -> },
-    onReviewAdSubmission: (AdSubmissionItem, Boolean) -> Unit = { _, _ -> },
+    onApproveAdForPayment: (AdSubmissionItem) -> Unit = {},
+    onReviewAdSubmission: (AdSubmissionItem, Boolean, String, String) -> Unit = { _, _, _, _ -> },
     onMarkFakeUtrAd: (AdSubmissionItem) -> Unit = {},
     onToggleUserBlocked: (userId: String, blocked: Boolean) -> Unit = { _, _ -> },
     onDismissWithdrawalBanner: () -> Unit,
@@ -144,8 +155,9 @@ fun AdminScreen(
         AdminPaymentApprovalPage(
             submissions = adminState.pendingAdSubmissions,
             onBack = { showPaymentApprovalPage = false },
-            onApprove = { item -> onReviewAdSubmission(item, true) },
-            onReject = { item -> onReviewAdSubmission(item, false) },
+            onApproveForPayment = onApproveAdForPayment,
+            onApprove = { item, placement, mediaUrl -> onReviewAdSubmission(item, true, placement, mediaUrl) },
+            onReject = { item -> onReviewAdSubmission(item, false, com.example.model.AdPlacement.ALL, "") },
             onMarkFakeUtrAd = onMarkFakeUtrAd,
             modifier = modifier,
         )
@@ -623,10 +635,16 @@ fun AdminScreen(
                 )
             }
 
-            // Pending Ads Queue (Approve / Reject / Fake UTR Block)
+            // Change Admin Password Card (strictly inside unlocked Admin Panel)
+            item {
+                AdminChangePasswordCard(onChangePassword = onChangePassword)
+            }
+
+            // Pending Ads Queue (2-Stage: Content Review -> Payment Unlock -> Final Approval)
             item {
                 PendingAdsQueueCard(
                     submissions = adminState.pendingAdSubmissions,
+                    onApproveForPayment = onApproveAdForPayment,
                     onReview = onReviewAdSubmission,
                     onMarkFakeUtrAd = onMarkFakeUtrAd,
                 )
@@ -642,7 +660,7 @@ fun AdminScreen(
                 )
             }
 
-            // Malik Only: Publish & Toggle Live Company Ads (Band / Chalu / Delete)
+            // Malik Only: Publish & Toggle Live Company Ads (CHALU vs BAND/EXPIRED + Placement + 1/7/30 Din)
             item {
                 ManageRealCompanyAdsCard(
                     ads = companyAds,
@@ -887,7 +905,8 @@ private fun AdminPinGate(
     modifier: Modifier = Modifier,
 ) {
     var phoneInput by rememberSaveable { mutableStateOf("") }
-    var pinInput by remember { mutableStateOf("") }
+    var passwordInput by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
     val digitsOnly = phoneInput.filter(Char::isDigit).takeLast(10)
 
     Box(
@@ -936,7 +955,11 @@ private fun AdminPinGate(
                 )
 
                 Text(
-                    text = stringResource(R.string.malik_control_subtitle),
+                    text = if (hasPinConfigured) {
+                        "Admin Panel kholne ke liye Owner number aur sahi password dalein."
+                    } else {
+                        "Pehli baar apna surakshit Admin Password banayein (kam se kam 4 akshar/number)."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -955,12 +978,20 @@ private fun AdminPinGate(
                 )
 
                 OutlinedTextField(
-                    value = pinInput,
-                    onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) pinInput = it },
-                    label = { Text("4-Digit PIN") },
+                    value = passwordInput,
+                    onValueChange = { if (it.length <= 32) passwordInput = it },
+                    label = { Text(if (hasPinConfigured) "Admin Password" else "Naya Admin Password Banayein") },
                     singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    trailingIcon = {
+                        IconButton(onClick = { showPassword = !showPassword }) {
+                            Icon(
+                                imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (showPassword) "Password chhupayein" else "Password dikhayein",
+                            )
+                        }
+                    },
                     isError = pinError != null,
                     supportingText = if (pinError != null) {
                         { Text(pinError, color = MaterialTheme.colorScheme.error) }
@@ -973,11 +1004,11 @@ private fun AdminPinGate(
 
                 Button(
                     onClick = {
-                        if (hasPinConfigured) onUnlockWithPin(pinInput, digitsOnly)
-                        else onSetupPin(pinInput, digitsOnly)
-                        pinInput = ""
+                        if (hasPinConfigured) onUnlockWithPin(passwordInput, digitsOnly)
+                        else onSetupPin(passwordInput, digitsOnly)
+                        passwordInput = ""
                     },
-                    enabled = digitsOnly.length == 10 && pinInput.length == 4,
+                    enabled = digitsOnly.length == 10 && passwordInput.trim().length >= 4,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
@@ -991,12 +1022,134 @@ private fun AdminPinGate(
                     ),
                 ) {
                     Text(
-                        text = stringResource(
-                            if (hasPinConfigured) R.string.admin_lock_unlock_cta
-                            else R.string.admin_lock_set_cta,
-                        ),
+                        text = if (hasPinConfigured) "Panel Kholo" else "Password Save & Kholo",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminChangePasswordCard(
+    onChangePassword: (current: String, newPass: String, confirm: String) -> String?,
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var currentPass by remember { mutableStateOf("") }
+    var newPass by remember { mutableStateOf("") }
+    var confirmPass by remember { mutableStateOf("") }
+    var feedback by remember { mutableStateOf<String?>(null) }
+    var isError by remember { mutableStateOf(false) }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("admin_change_password_card"),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = GoldHighlight,
+                    )
+                    Text(
+                        text = "Admin Password Badlein",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = Color.White,
+                    )
+                }
+                TextButton(
+                    onClick = { expanded = !expanded; feedback = null },
+                    modifier = Modifier.testTag("admin_toggle_change_password_button"),
+                ) {
+                    Text(if (expanded) "Band Karein" else "Badlein", color = GoldHighlight)
+                }
+            }
+
+            if (expanded) {
+                OutlinedTextField(
+                    value = currentPass,
+                    onValueChange = { currentPass = it; feedback = null },
+                    label = { Text("Purana Password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_current_password_input"),
+                    shape = RoundedCornerShape(12.dp),
+                )
+                OutlinedTextField(
+                    value = newPass,
+                    onValueChange = { newPass = it; feedback = null },
+                    label = { Text("Naya Password (min 4)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_new_password_input"),
+                    shape = RoundedCornerShape(12.dp),
+                )
+                OutlinedTextField(
+                    value = confirmPass,
+                    onValueChange = { confirmPass = it; feedback = null },
+                    label = { Text("Naya Password Dobara Dalein") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_confirm_password_input"),
+                    shape = RoundedCornerShape(12.dp),
+                )
+                if (!feedback.isNullOrBlank()) {
+                    Text(
+                        text = feedback.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (isError) Color(0xFFFCA5A5) else Color(0xFF86EFAC),
+                    )
+                }
+                Button(
+                    onClick = {
+                        val err = onChangePassword(currentPass, newPass, confirmPass)
+                        if (err != null) {
+                            isError = true
+                            feedback = err
+                        } else {
+                            isError = false
+                            feedback = "Password safaltapoorvak badal gaya!"
+                            currentPass = ""
+                            newPass = ""
+                            confirmPass = ""
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("admin_save_new_password_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = GoldBright, contentColor = Color.Black),
+                ) {
+                    Text("Naya Password Save Karein", fontWeight = FontWeight.ExtraBold)
                 }
             }
         }
@@ -1457,15 +1610,35 @@ private fun ManageRealVideosCard(
 @Composable
 private fun ManageRealCompanyAdsCard(
     ads: List<RealCompanyAd>,
-    onPublishCompanyAd: (companyName: String, tagline: String, contactOrUrl: String, planLabel: String, rewardCoinsPerView: Int) -> Unit,
+    onPublishCompanyAd: (
+        companyName: String,
+        tagline: String,
+        contactOrUrl: String,
+        planLabel: String,
+        rewardCoinsPerView: Int,
+        mediaUrl: String,
+        placement: String,
+        durationDays: Int,
+    ) -> Unit,
     onToggleAdActive: (adId: String, active: Boolean) -> Unit,
     onDeleteCompanyAd: (String) -> Unit,
 ) {
     var companyName by rememberSaveable { mutableStateOf("") }
     var tagline by rememberSaveable { mutableStateOf("") }
     var contactOrUrl by rememberSaveable { mutableStateOf("") }
-    var planLabel by rememberSaveable { mutableStateOf("1 Din ka Ad - ₹499") }
-    var rewardCoinsText by rememberSaveable { mutableStateOf("30") }
+    var mediaUrl by rememberSaveable { mutableStateOf("") }
+    var selectedDurationDays by rememberSaveable { mutableStateOf(1) }
+    var selectedPlacement by rememberSaveable { mutableStateOf(com.example.model.AdPlacement.ALL) }
+    var rewardCoinsText by rememberSaveable { mutableStateOf("20") }
+
+    val durationOptions = listOf(
+        Triple(1, "1 Din", "1 Din - ₹499"),
+        Triple(7, "7 Din", "7 Din - ₹1999"),
+        Triple(30, "30 Din", "30 Din - ₹4999"),
+    )
+    val nowMs = System.currentTimeMillis()
+    val runningAds = ads.filter { it.isLiveAt(nowMs) }
+    val stoppedOrExpiredAds = ads.filterNot { it.isLiveAt(nowMs) }
 
     Card(
         modifier = Modifier
@@ -1497,7 +1670,7 @@ private fun ManageRealCompanyAdsCard(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = stringResource(R.string.admin_manage_ads_hint),
+                        text = "Naya Ad/Trailer/Video lagayein — din pure hone par apne aap band ho jayega.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1518,7 +1691,7 @@ private fun ManageRealCompanyAdsCard(
             OutlinedTextField(
                 value = tagline,
                 onValueChange = { tagline = it },
-                label = { Text("Ad Message / Tagline") },
+                label = { Text("Ad / Trailer Message") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1527,13 +1700,13 @@ private fun ManageRealCompanyAdsCard(
             )
 
             OutlinedTextField(
-                value = contactOrUrl,
-                onValueChange = { contactOrUrl = it },
-                label = { Text("Company Link ya Phone Number") },
+                value = mediaUrl,
+                onValueChange = { mediaUrl = it },
+                label = { Text("Video / Ad / Trailer Link (URL)") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("admin_ad_contact_input"),
+                    .testTag("admin_ad_media_url_input"),
                 shape = RoundedCornerShape(14.dp),
             )
 
@@ -1542,13 +1715,13 @@ private fun ManageRealCompanyAdsCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedTextField(
-                    value = planLabel,
-                    onValueChange = { planLabel = it },
-                    label = { Text("Plan Label") },
+                    value = contactOrUrl,
+                    onValueChange = { contactOrUrl = it },
+                    label = { Text("Contact / Website") },
                     singleLine = true,
                     modifier = Modifier
                         .weight(1.4f)
-                        .testTag("admin_ad_plan_input"),
+                        .testTag("admin_ad_contact_input"),
                     shape = RoundedCornerShape(14.dp),
                 )
                 OutlinedTextField(
@@ -1564,18 +1737,76 @@ private fun ManageRealCompanyAdsCard(
                 )
             }
 
+            Text(
+                text = "Kitne Din Chalega:",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = GoldHighlight,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                durationOptions.forEach { (days, chipLabel, _) ->
+                    FilterChip(
+                        selected = selectedDurationDays == days,
+                        onClick = { selectedDurationDays = days },
+                        label = { Text(chipLabel, fontWeight = FontWeight.Bold) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("admin_ad_duration_${days}"),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = GoldBright,
+                            selectedLabelColor = Color.Black,
+                            containerColor = Color(0xFF262626),
+                            labelColor = Color.White,
+                        ),
+                    )
+                }
+            }
+
+            Text(
+                text = "Ad Kahan Dikhega:",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = GoldHighlight,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                com.example.model.AdPlacement.allOptions.forEach { (code, label) ->
+                    FilterChip(
+                        selected = selectedPlacement == code,
+                        onClick = { selectedPlacement = code },
+                        label = { Text(label, fontWeight = FontWeight.Bold, maxLines = 1) },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("admin_ad_placement_${code.lowercase()}"),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = GoldBright,
+                            selectedLabelColor = Color.Black,
+                            containerColor = Color(0xFF262626),
+                            labelColor = Color.White,
+                        ),
+                    )
+                }
+            }
+
             Button(
                 onClick = {
                     val name = companyName.trim()
                     val msg = tagline.trim()
                     val contact = contactOrUrl.trim()
-                    val plan = planLabel.trim().ifBlank { "1 Din ka Ad - ₹499" }
-                    val coins = rewardCoinsText.toIntOrNull()?.coerceIn(1, 500) ?: 30
+                    val plan = durationOptions.firstOrNull { it.first == selectedDurationDays }?.third ?: "1 Din - ₹499"
+                    val coins = rewardCoinsText.toIntOrNull()?.coerceIn(0, 100) ?: 20
                     if (name.isNotEmpty() && msg.isNotEmpty()) {
-                        onPublishCompanyAd(name, msg, contact, plan, coins)
+                        onPublishCompanyAd(name, msg, contact, plan, coins, mediaUrl.trim(), selectedPlacement, selectedDurationDays)
                         companyName = ""
                         tagline = ""
                         contactOrUrl = ""
+                        mediaUrl = ""
                     }
                 },
                 enabled = companyName.trim().isNotEmpty() && tagline.trim().isNotEmpty(),
@@ -1592,70 +1823,138 @@ private fun ManageRealCompanyAdsCard(
                 ),
             ) {
                 Text(
-                    text = "Ad Live Karo",
+                    text = "Ad Live Karo ($selectedDurationDays Din)",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
                 )
             }
 
-            if (ads.isEmpty()) {
+            // Running (CHALU) list
+            Text(
+                text = "CHALU Ads (${runningAds.size})",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                color = Color(0xFF86EFAC),
+                modifier = Modifier.testTag("admin_running_ads_header"),
+            )
+            if (runningAds.isEmpty()) {
                 Text(
-                    text = "Abhi koi Company Ad live nahi hai — users ko 'Contact Karo' slot dikh raha hai.",
+                    text = "Abhi koi Ad live nahi chal raha hai.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                ads.forEach { ad ->
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("admin_live_ad_${ad.id}"),
-                        shape = RoundedCornerShape(14.dp),
-                        color = Color(0xFF141414),
-                        border = BorderStroke(1.dp, if (ad.active) GoldBright else MaterialTheme.colorScheme.outlineVariant),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = ad.companyName,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White,
-                                    maxLines = 1,
-                                )
-                                Text(
-                                    text = "${ad.planLabel} • +${ad.rewardCoinsPerView}c • " +
-                                        if (ad.active) "CHALU" else "BAND",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (ad.active) Color(0xFF86EFAC) else Color(0xFFFCA5A5),
-                                )
-                            }
-                            Switch(
-                                checked = ad.active,
-                                onCheckedChange = { checked -> onToggleAdActive(ad.id, checked) },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.Black,
-                                    checkedTrackColor = GoldBright,
-                                ),
-                                modifier = Modifier.testTag("admin_toggle_ad_${ad.id}"),
-                            )
-                            IconButton(
-                                onClick = { onDeleteCompanyAd(ad.id) },
-                                modifier = Modifier.testTag("admin_delete_ad_${ad.id}"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Delete,
-                                    contentDescription = "Ad Hatayein",
-                                    tint = Color(0xFFF87171),
-                                )
-                            }
-                        }
-                    }
+                runningAds.forEach { ad ->
+                    AdminAdRow(
+                        ad = ad,
+                        nowMs = nowMs,
+                        onToggleAdActive = onToggleAdActive,
+                        onDeleteCompanyAd = onDeleteCompanyAd,
+                    )
                 }
+            }
+
+            // Stopped / Expired (BAND) list
+            Text(
+                text = "BAND / EXPIRED Ads (${stoppedOrExpiredAds.size})",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                color = Color(0xFFFCA5A5),
+                modifier = Modifier.testTag("admin_stopped_ads_header"),
+            )
+            if (stoppedOrExpiredAds.isEmpty()) {
+                Text(
+                    text = "Abhi koi band ya expired Ad nahi hai.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                stoppedOrExpiredAds.forEach { ad ->
+                    AdminAdRow(
+                        ad = ad,
+                        nowMs = nowMs,
+                        onToggleAdActive = onToggleAdActive,
+                        onDeleteCompanyAd = onDeleteCompanyAd,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminAdRow(
+    ad: RealCompanyAd,
+    nowMs: Long,
+    onToggleAdActive: (adId: String, active: Boolean) -> Unit,
+    onDeleteCompanyAd: (String) -> Unit,
+) {
+    val isExpired = ad.isExpiredAt(nowMs)
+    val isLive = ad.isLiveAt(nowMs)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("admin_live_ad_${ad.id}"),
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFF141414),
+        border = BorderStroke(
+            1.dp,
+            when {
+                isLive -> GoldBright
+                isExpired -> Color(0xFFEF4444)
+                else -> MaterialTheme.colorScheme.outlineVariant
+            },
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = ad.companyName,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    maxLines = 1,
+                )
+                Text(
+                    text = "${com.example.model.AdPlacement.labelFor(ad.placement)} • ${ad.durationDays} Din • +${ad.rewardCoinsPerView}c",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = GoldHighlight,
+                )
+                Text(
+                    text = when {
+                        isExpired -> "EXPIRED — Auto Band"
+                        isLive -> "CHALU • ${ad.remainingDurationLabel(nowMs)}"
+                        else -> "BAND (Owner dwara roka gaya)"
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = when {
+                        isLive -> Color(0xFF86EFAC)
+                        isExpired -> Color(0xFFFCA5A5)
+                        else -> Color(0xFFFDE68A)
+                    },
+                )
+            }
+            Switch(
+                checked = ad.active && !isExpired,
+                enabled = !isExpired,
+                onCheckedChange = { checked -> onToggleAdActive(ad.id, checked) },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.Black,
+                    checkedTrackColor = GoldBright,
+                ),
+                modifier = Modifier.testTag("admin_toggle_ad_${ad.id}"),
+            )
+            IconButton(
+                onClick = { onDeleteCompanyAd(ad.id) },
+                modifier = Modifier.testTag("admin_delete_ad_${ad.id}"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Delete,
+                    contentDescription = "Ad Hatayein",
+                    tint = Color(0xFFF87171),
+                )
             }
         }
     }

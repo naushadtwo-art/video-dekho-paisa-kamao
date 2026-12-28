@@ -65,8 +65,8 @@ import com.example.model.VideoItem
 import com.example.model.YouTubeSearchUiState
 import com.example.model.YouTubeVideoResult
 import com.example.ui.components.AdMobBannerAdBar
+import com.example.ui.components.BrandAdsContactFormDialog
 import com.example.ui.components.InlineFeedAdCard
-import com.example.ui.components.OwnerContactDialog
 import com.example.ui.components.ShortsAdsTwoColumnSection
 import com.example.ui.components.YouTubeHomeSearchBar
 import com.example.ui.components.YouTubeSearchLoadingCard
@@ -113,6 +113,20 @@ fun HomeScreen(
     onSelectHomeCategory: (HomeFeedCategory) -> Unit = {},
     onRetryFeed: () -> Unit = {},
     onRetryLoadMoreFeed: () -> Unit = {},
+    onSubmitAdForReview: (
+        name: String,
+        mobile: String,
+        company: String,
+        adType: String,
+        message: String,
+        mediaSummary: String,
+    ) -> Unit = { _, _, _, _, _, _ -> },
+    onSubmitAdPaymentUtr: (
+        submissionId: String,
+        companyName: String,
+        planLabel: String,
+        utrNumber: String,
+    ) -> Unit = { _, _, _, _ -> },
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier,
 ) {
@@ -191,9 +205,12 @@ fun HomeScreen(
     }
 
     if (showBrandContactDialog) {
-        OwnerContactDialog(
-            prefillMessage = "Namaste, mujhe Video Dekho Paisa Kamao app me Brand Ads ya Trailers lagwane hain.",
+        BrandAdsContactFormDialog(
+            myAdSubmissions = uiState.myAdSubmissions,
+            onSubmitForReview = onSubmitAdForReview,
+            onSubmitPaymentUtr = onSubmitAdPaymentUtr,
             onDismiss = { showBrandContactDialog = false },
+            onSubmitted = onShowMessage,
         )
     }
 
@@ -520,7 +537,7 @@ fun HomeScreen(
                         if ((index + 1) % 3 == 0) {
                             item(key = "yt_result_ad_$index") {
                                 InlineFeedAdCard(
-                                    activeAd = uiState.activeCompanyAd,
+                                    activeAd = uiState.activeInlineAd(),
                                     onWatchAd = onWatchCompanyAd,
                                     onWatchRewardedAd = onWatchRewardedAd,
                                     onContactForAd = onOpenCompanyAdPage,
@@ -563,7 +580,7 @@ fun HomeScreen(
                     if (combinedIndex % 3 == 0) {
                         item(key = "home_owner_inline_ad_$adIndex") {
                             InlineFeedAdCard(
-                                activeAd = uiState.activeCompanyAd,
+                                activeAd = uiState.activeInlineAd(),
                                 onWatchAd = onWatchCompanyAd,
                                 onWatchRewardedAd = onWatchRewardedAd,
                                 onContactForAd = onOpenCompanyAdPage,
@@ -586,7 +603,7 @@ fun HomeScreen(
                             item(key = "home_feed_inline_ad_$adIndex") {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     InlineFeedAdCard(
-                                        activeAd = uiState.activeCompanyAd,
+                                        activeAd = uiState.activeInlineAd(),
                                         onWatchAd = onWatchCompanyAd,
                                         onWatchRewardedAd = onWatchRewardedAd,
                                         onContactForAd = onOpenCompanyAdPage,

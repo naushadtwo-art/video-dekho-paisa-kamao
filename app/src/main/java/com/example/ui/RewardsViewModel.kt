@@ -10,6 +10,7 @@ import com.example.data.ServerRewardsRepository
 import com.example.data.YouTubeSearchRepository
 import com.example.data.YouTubeSearchResponse
 import com.example.data.computeSha256Hash
+import com.example.model.AdPlacement
 import com.example.model.AdSubmissionItem
 import com.example.model.AdminPayoutSettings
 import com.example.model.AdminState
@@ -1332,155 +1333,37 @@ class RewardsViewModel(
     }
 
     /**
-     * Immediately credits the user's share from active YouTube in-app playback
-     * while silently accruing the owner's share cumulatively.
+     * Videos do not grant coins — coins are awarded exclusively for watching Company/Rewarded Ads.
      */
     fun awardYouTubeWatchCoins(video: YouTubeVideoResult, coinsToAdd: Int) {
-        if (coinsToAdd <= 0) return
-        val safeGrossAdd = coinsToAdd.coerceAtMost(5)
-        if (activeYtVideoId != video.videoId) {
-            activeYtVideoId = video.videoId
-            activeYtSessionUserCoins = 0
-            activeYtSessionOwnerCoins = 0
-        }
-        val stateSnapshot = _uiState.value
-        if (stateSnapshot.isAccountBlocked) return
-
-        val (ownerDelta, userDelta) = RevenueSplitCalculator.splitCoins7030Cumulative(
-            previousGrossCoins = ytGrossCounter,
-            addGrossCoins = safeGrossAdd,
-        )
-        ytGrossCounter += safeGrossAdd
-        storage?.saveYtGrossCoinsCounter(ytGrossCounter)
-        activeYtSessionOwnerCoins += ownerDelta
-        activeYtSessionUserCoins += userDelta
-
-        if (userDelta > 0) {
-            _uiState.update { state ->
-                if (state.isAccountBlocked) return@update state
-                val newCoins = state.userCoins + userDelta
-                storage?.saveUserWallet(newCoins, state.userUpiId)
-                state.copy(
-                    userCoins = newCoins,
-                    tasks = state.tasks.map { task ->
-                        when (task.id) {
-                            "task_goal_1000" -> task.copy(currentProgress = newCoins.coerceAtMost(task.targetProgress))
-                            else -> task
-                        }
-                    },
-                )
-            }
-        }
+        // No-op: coins are strictly reserved for Company Ads / Rewarded Ads.
     }
 
     /**
-     * Saves Wallet history, server watch record, and silent owner coin event when leaving a YouTube video.
+     * Records view count and public stats when leaving a YouTube video (0 coins awarded).
      */
     fun finishYouTubeWatchSession(
         video: YouTubeVideoResult,
         watchedSeconds: Int,
         earnedCoins: Int,
     ) {
-        if (watchedSeconds <= 0 && earnedCoins <= 0) return
-        val safeGross = earnedCoins.coerceAtLeast(0)
-        val hasTrackedSession = activeYtVideoId == video.videoId &&
-            (activeYtSessionUserCoins > 0 || activeYtSessionOwnerCoins > 0)
-        val sessionOwnerCoins: Int
-        val sessionUserCoins: Int
-        var additionalUserCoinsToCredit = 0
-
-        if (hasTrackedSession) {
-            sessionOwnerCoins = activeYtSessionOwnerCoins
-            sessionUserCoins = activeYtSessionUserCoins
-            activeYtVideoId = null
-            activeYtSessionOwnerCoins = 0
-            activeYtSessionUserCoins = 0
-        } else if (safeGross > 0 && !_uiState.value.isAccountBlocked) {
-            val (ownerDelta, userDelta) = RevenueSplitCalculator.splitCoins7030Cumulative(
-                previousGrossCoins = ytGrossCounter,
-                addGrossCoins = safeGross,
-            )
-            ytGrossCounter += safeGross
-            storage?.saveYtGrossCoinsCounter(ytGrossCounter)
-            sessionOwnerCoins = ownerDelta
-            sessionUserCoins = userDelta
-            additionalUserCoinsToCredit = userDelta
-        } else {
-            sessionOwnerCoins = 0
-            sessionUserCoins = 0
-        }
-
-        if (sessionOwnerCoins <= 0 && sessionUserCoins <= 0) return
-
-        val durationLabel = YouTubeWatchCoinPolicy.formatDuration(watchedSeconds)
-        if (sessionOwnerCoins > 0) {
-            dispatchOwnerCoinSplit(
-                ownerCoins = sessionOwnerCoins,
-                userCoins = sessionUserCoins,
-                sourceType = "VIDEO",
-            )
-        }
-
-        val stateSnapshot = _uiState.value
-        val tx = if (sessionUserCoins > 0) {
-            val txRupees = sessionUserCoins / RewardsUiState.COINS_PER_RUPEE
-            RewardTransaction(
-                id = UUID.randomUUID().toString(),
-                title = "YouTube Video: ${video.title.take(80)}",
-                subtitle = "$durationLabel dekha • +$sessionUserCoins Coin",
-                amountRupees = txRupees,
-                amountCoins = sessionUserCoins,
-                type = TransactionType.VIDEO,
-            )
-        } else {
-            null
-        }
+        activeYtVideoId = null
+        activeYtSessionOwnerCoins = 0
+        activeYtSessionUserCoins = 0
+        if (watchedSeconds <= 0) return
 
         if (safeCurrentUser() != null) {
             viewModelScope.launch {
                 serverRepo?.incrementPublicStats(addVideoView = true, addAdView = false)
-                if (sessionUserCoins > 0) {
-                    serverRepo?.claimUniqueVideoReward(
-                        videoId = "yt_${video.videoId}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}",
-                        title = "YouTube Video: ${video.title.take(80)}",
-                        coins = sessionUserCoins,
-                        isAd = false,
-                        currentCoins = (stateSnapshot.userCoins - (sessionUserCoins - additionalUserCoinsToCredit)).coerceAtLeast(0),
-                        currentVideosWatched = stateSnapshot.videosWatchedCount,
-                        currentAdsWatched = stateSnapshot.adsWatchedCount,
-                    )
-                }
             }
         }
 
         _uiState.update { state ->
             val newVideosWatched = state.videosWatchedCount + 1
-            val updatedCoins = state.userCoins + additionalUserCoinsToCredit
-            val updatedTxList = if (tx != null) listOf(tx) + state.transactions else state.transactions
             storage?.saveLocalViewCounts(newVideosWatched, state.adsWatchedCount)
-            if (additionalUserCoinsToCredit > 0) {
-                storage?.saveUserWallet(updatedCoins, state.userUpiId)
-            }
-            if (tx != null) {
-                storage?.saveUserTransactions(updatedTxList)
-            }
             state.copy(
-                userCoins = updatedCoins,
                 videosWatchedCount = newVideosWatched,
                 totalAppVideoViews = state.totalAppVideoViews + 1,
-                transactions = updatedTxList,
-                tasks = state.tasks.map { task ->
-                    when (task.id) {
-                        "task_watch_real_video" -> task.copy(currentProgress = (task.currentProgress + 1).coerceAtMost(task.targetProgress))
-                        "task_goal_1000" -> task.copy(currentProgress = updatedCoins.coerceAtMost(task.targetProgress))
-                        else -> task
-                    }
-                },
-                toastMessage = if (sessionUserCoins > 0) {
-                    "YouTube video ($durationLabel) dekhne par +$sessionUserCoins Coin mile!"
-                } else {
-                    state.toastMessage
-                },
             )
         }
     }
@@ -1530,13 +1413,10 @@ class RewardsViewModel(
         val video = state.activeVideo ?: return
 
         if (state.isAccountBlocked) {
-            _uiState.update { it.copy(activeVideo = null, toastMessage = "Account block hai — reward band hai.") }
+            _uiState.update { it.copy(activeVideo = null, toastMessage = "Account block hai.") }
             return
         }
 
-        refreshSecurityCheck()
-
-        // Duplicate watch guard (1 Video = 1 Baar hi Coin/View!)
         val alreadyWatched = state.watchedVideoIds.contains(video.id) ||
             video.isWatched ||
             (storage?.loadWatchedVideoIds()?.contains(video.id) == true)
@@ -1544,38 +1424,10 @@ class RewardsViewModel(
             _uiState.update {
                 it.copy(
                     activeVideo = null,
-                    toastMessage = "1 Video = 1 Baar hi Coin! Ye video aap pehle hi dekh chuke hain.",
+                    toastMessage = "Ye video aap pehle hi dekh chuke hain.",
                 )
             }
             return
-        }
-
-        // Anti fake-coin sanity check
-        if (video.rewardCoins > 250 || video.rewardCoins < 0) {
-            if (safeCurrentUser() != null) {
-                viewModelScope.launch { serverRepo?.flagAccountBlocked("Fake coin attempt detected") }
-            }
-            _uiState.update {
-                it.copy(
-                    activeVideo = null,
-                    isAccountBlocked = true,
-                    blockReason = "Fake coin attempt detected",
-                )
-            }
-            return
-        }
-
-        val grossVideoRupees = RewardsUiState.GROSS_RUPEES_PER_VIDEO_VIEW
-        val (malik70Rupees, customer30Rupees) = RevenueSplitCalculator.split7030(grossVideoRupees)
-        val grossCoins = video.rewardCoins.coerceIn(1, 250)
-        val (ownerCoins, awardCoins) = RevenueSplitCalculator.splitCoins7030(grossCoins)
-
-        if (ownerCoins > 0) {
-            dispatchOwnerCoinSplit(
-                ownerCoins = ownerCoins,
-                userCoins = awardCoins,
-                sourceType = "VIDEO",
-            )
         }
 
         if (safeCurrentUser() != null) {
@@ -1584,88 +1436,25 @@ class RewardsViewModel(
                     serverRepo?.incrementRealVideoView(video.id)
                 }
                 serverRepo?.incrementPublicStats(addVideoView = true, addAdView = false)
-                if (awardCoins > 0) {
-                    serverRepo?.claimUniqueVideoReward(
-                        videoId = "vid_${video.id}",
-                        title = "Video: ${video.title}",
-                        coins = awardCoins,
-                        isAd = false,
-                        currentCoins = state.userCoins,
-                        currentVideosWatched = state.videosWatchedCount,
-                        currentAdsWatched = state.adsWatchedCount,
-                    )
-                }
             }
         }
 
         _uiState.update { current ->
             val newWatchedIds = current.watchedVideoIds + video.id
             val newVideosWatched = current.videosWatchedCount + 1
-            val newCoins = current.userCoins + awardCoins
-            val newVidGross = current.adminState.videoGrossRupees + grossVideoRupees
-            val newVidMalik70 = current.adminState.videoMalik70Rupees + malik70Rupees
-            val newVidCust30 = current.adminState.videoCustomer30Rupees + customer30Rupees
-            val newTodayEarn = current.adminState.todayEarningRupees + malik70Rupees
-            val newTotalEarn = current.adminState.totalEarningRupees + malik70Rupees
-            val newAvail = current.adminState.availableBalanceRupees + malik70Rupees
-
-            val txRupees = awardCoins / RewardsUiState.COINS_PER_RUPEE
-            val tx = RewardTransaction(
-                id = UUID.randomUUID().toString(),
-                title = "Video: ${video.title}",
-                subtitle = "+$awardCoins Coins • Video bonus",
-                amountRupees = txRupees,
-                amountCoins = awardCoins,
-                type = TransactionType.VIDEO,
-            )
-            val updatedTxList = listOf(tx) + current.transactions
 
             storage?.saveWatchedVideoIds(newWatchedIds)
             storage?.saveLocalViewCounts(newVideosWatched, current.adsWatchedCount)
-            storage?.saveUserWallet(newCoins, current.userUpiId)
-            storage?.saveUserTransactions(updatedTxList)
-            storage?.saveAdminStats(
-                current.adminState.todayAppOpens,
-                current.adminState.todayAdsWatched,
-                newTodayEarn,
-                newTotalEarn,
-                newAvail,
-            )
-            storage?.saveRevenue7030Breakdown(
-                companyAdGross = current.adminState.companyAdGrossRupees,
-                companyAdMalik70 = current.adminState.companyAdMalik70Rupees,
-                companyAdCustomer30 = current.adminState.companyAdCustomer30Rupees,
-                videoGross = newVidGross,
-                videoMalik70 = newVidMalik70,
-                videoCustomer30 = newVidCust30,
-            )
 
             current.copy(
                 activeVideo = null,
                 watchedVideoIds = newWatchedIds,
                 videosWatchedCount = newVideosWatched,
                 totalAppVideoViews = current.totalAppVideoViews + 1,
-                userCoins = newCoins,
-                transactions = updatedTxList,
                 videos = current.videos.map {
                     if (it.id == video.id) it.copy(isWatched = true, viewCount = it.viewCount + 1) else it
                 },
-                tasks = current.tasks.map { task ->
-                    when (task.id) {
-                        "task_watch_real_video" -> task.copy(currentProgress = (task.currentProgress + 1).coerceAtMost(task.targetProgress))
-                        "task_goal_1000" -> task.copy(currentProgress = newCoins.coerceAtMost(task.targetProgress))
-                        else -> task
-                    }
-                },
-                adminState = current.adminState.copy(
-                    videoGrossRupees = newVidGross,
-                    videoMalik70Rupees = newVidMalik70,
-                    videoCustomer30Rupees = newVidCust30,
-                    todayEarningRupees = newTodayEarn,
-                    totalEarningRupees = newTotalEarn,
-                    availableBalanceRupees = newAvail,
-                ),
-                toastMessage = "Video bonus mila: +$awardCoins Coins!",
+                toastMessage = "Video view save ho gaya! Coin sirf Company Ads dekhne par milte hain.",
             )
         }
     }
@@ -1965,13 +1754,13 @@ class RewardsViewModel(
             return
         }
         val clean = pin.trim()
-        if (clean.length != 4 || !clean.all { it.isDigit() }) {
+        if (clean.length < 4) {
             _uiState.update {
-                it.copy(adminState = it.adminState.copy(pinError = "4 digit ka number PIN daalein"))
+                it.copy(adminState = it.adminState.copy(pinError = "Kam se kam 4 akshar/number ka password banayein"))
             }
             return
         }
-        storage?.saveAdminPin(clean)
+        storage?.saveAdminPassword(clean)
         _uiState.update {
             it.copy(
                 adminState = it.adminState.copy(
@@ -1979,7 +1768,7 @@ class RewardsViewModel(
                     isUnlocked = true,
                     pinError = null,
                 ),
-                toastMessage = "OWNER CONTROL unlocked! Welcome Owner.",
+                toastMessage = "Admin Panel password set ho gaya! Welcome Owner.",
             )
         }
     }
@@ -1992,16 +1781,29 @@ class RewardsViewModel(
             }
             return
         }
-        val ok = storage?.verifyAdminPin(pin.trim()) ?: true
+        val ok = storage?.verifyAdminPassword(pin.trim()) ?: false
         if (ok) {
             _uiState.update {
                 it.copy(adminState = it.adminState.copy(isUnlocked = true, pinError = null))
             }
         } else {
             _uiState.update {
-                it.copy(adminState = it.adminState.copy(pinError = "Galat PIN! Sahi 4-digit PIN daalein."))
+                it.copy(adminState = it.adminState.copy(pinError = "Galat password! Sahi password dalein."))
             }
         }
+    }
+
+    fun changeAdminPassword(currentPassword: String, newPassword: String, confirmPassword: String): String? {
+        val cur = currentPassword.trim()
+        val next = newPassword.trim()
+        val confirm = confirmPassword.trim()
+        if (cur.isEmpty()) return "Purana password dalein"
+        if (next.length < 4) return "Naya password kam se kam 4 akshar/number ka hona chahiye"
+        if (next != confirm) return "Naya password aur confirm password alag hain"
+        val changed = storage?.changeAdminPassword(cur, next) ?: false
+        if (!changed) return "Purana password galat hai"
+        _uiState.update { it.copy(toastMessage = "Admin password badal diya gaya!") }
+        return null
     }
 
     fun lockAdminPanel() {
@@ -2125,7 +1927,7 @@ class RewardsViewModel(
         }
     }
 
-    // ---------------- Share (+5 Coin), Referral (+50 Coin) & Install Guide ----------------
+    // ---------------- Share (0 Coin) & Install Guide ----------------
 
     fun openInstallDialog() {
         _uiState.update { it.copy(showInstallDialog = true) }
@@ -2141,51 +1943,12 @@ class RewardsViewModel(
         storage?.savePendingReferrerCode(clean)
         _uiState.update { state ->
             if (state.pendingReferrerCode.isNotBlank()) state
-            else state.copy(
-                pendingReferrerCode = clean,
-                toastMessage = "Referral code ($clean) jud gaya! Google Login complete hote hi 50 Coin bonus milega.",
-            )
+            else state.copy(pendingReferrerCode = clean)
         }
     }
 
     private fun grantPendingReferralRewardOnLogin(repo: ServerRewardsRepository, serverCoins: Int) {
-        val state = _uiState.value
-        val refCode = state.pendingReferrerCode.trim()
-        if (refCode.isBlank() || state.referralRewardClaimedForSelf) return
-        val bonusCoins = RewardsUiState.REFERRAL_VIDEO_REWARD_COINS
-        viewModelScope.launch {
-            val res = repo.recordReferralVideoReward(
-                referrerCode = refCode,
-                deviceHash = deviceHash,
-                currentCoins = serverCoins,
-            )
-            if (res.isSuccess) {
-                storage?.markReferralRewardClaimedForSelf()
-                _uiState.update { current ->
-                    val newCoins = current.userCoins + bonusCoins
-                    val newRefs = current.referralsCompletedCount + 1
-                    val tx = RewardTransaction(
-                        id = UUID.randomUUID().toString(),
-                        title = "Referral Install & Login Bonus",
-                        subtitle = "+$bonusCoins Coins • Dost link se app install karke login kiya",
-                        amountRupees = 0,
-                        amountCoins = bonusCoins,
-                        type = TransactionType.SHARE,
-                    )
-                    val updatedTx = listOf(tx) + current.transactions
-                    storage?.saveUserWallet(newCoins, current.userUpiId)
-                    storage?.saveShareStats(current.shareCount, newRefs)
-                    storage?.saveUserTransactions(updatedTx)
-                    current.copy(
-                        userCoins = newCoins,
-                        referralRewardClaimedForSelf = true,
-                        referralsCompletedCount = newRefs,
-                        transactions = updatedTx,
-                        toastMessage = "Referral bonus: +$bonusCoins Coin mile!",
-                    )
-                }
-            }
-        }
+        // Share / referral grants 0 coins.
     }
 
     fun onAppSharedReward(channelLabel: String) {
@@ -2198,7 +1961,7 @@ class RewardsViewModel(
             storage?.saveShareStats(newShareCount, current.referralsCompletedCount)
             current.copy(
                 shareCount = newShareCount,
-                toastMessage = "$channelLabel par share hua! Jab dost link se app install karke Google Login karega tab +${RewardsUiState.REFERRAL_VIDEO_REWARD_COINS} Coin milenge.",
+                toastMessage = "$channelLabel par share ho gaya!",
             )
         }
     }
@@ -2250,12 +2013,24 @@ class RewardsViewModel(
         contactOrUrl: String,
         planLabel: String,
         rewardCoinsPerView: Int,
+        mediaUrl: String = "",
+        placement: String = AdPlacement.ALL,
+        durationDays: Int = 1,
     ) {
         val repo = serverRepo ?: return
         val planRupees = parsePlanRupees(planLabel)
         val (malik70Rupees, customer30Rupees) = RevenueSplitCalculator.split7030(planRupees)
         viewModelScope.launch {
-            val result = repo.publishCompanyAd(companyName, tagline, contactOrUrl, planLabel, rewardCoinsPerView)
+            val result = repo.publishCompanyAd(
+                companyName = companyName,
+                tagline = tagline,
+                contactOrUrl = contactOrUrl,
+                planLabel = planLabel,
+                rewardCoinsPerView = rewardCoinsPerView,
+                mediaUrl = mediaUrl,
+                placement = placement,
+                durationDays = durationDays,
+            )
             _uiState.update { state ->
                 if (result.isSuccess) {
                     val newCompGross = state.adminState.companyAdGrossRupees + planRupees
@@ -2347,6 +2122,92 @@ class RewardsViewModel(
         }
     }
 
+    /**
+     * Step 1 & 2 (NO upfront payment): Saves ad/trailer/video details for Owner review.
+     */
+    fun submitAdContentForReview(
+        submitterName: String,
+        contactNumber: String,
+        companyName: String,
+        adType: String,
+        messageText: String,
+        mediaSummary: String,
+    ) {
+        val repo = serverRepo ?: return
+        if (safeCurrentUser() == null) {
+            _uiState.update {
+                it.copy(toastMessage = "WhatsApp khul gaya! Status track karne ke liye pehle Sign in karein.")
+            }
+            return
+        }
+        viewModelScope.launch {
+            val result = repo.submitAdContentForReview(
+                submitterName = submitterName,
+                contactNumber = contactNumber,
+                companyName = companyName,
+                adType = adType,
+                messageText = messageText,
+                mediaSummary = mediaSummary,
+            )
+            _uiState.update { state ->
+                state.copy(
+                    toastMessage = result.fold(
+                        onSuccess = { "Form Owner ke paas check ke liye gaya! Approval ke baad hi payment khulega." },
+                        onFailure = { it.localizedMessage ?: "Form submit nahi ho paya — dobara koshish karein." },
+                    ),
+                )
+            }
+        }
+    }
+
+    /**
+     * Step 5 (ONLY unlocked after Owner approved content to AWAITING_PAYMENT).
+     */
+    fun submitAdPaymentUtr(
+        submissionId: String,
+        companyName: String,
+        planLabel: String,
+        utrNumber: String,
+        onSuccess: (() -> Unit)? = null,
+    ) {
+        val cleanUtr = utrNumber.trim().uppercase().filter { it.isLetterOrDigit() }
+        if (cleanUtr.length < 12 || !isPlausibleRealUtr(cleanUtr)) {
+            _uiState.update {
+                it.copy(toastMessage = "Sahi 12-number UTR dalein! Galat ya jhootha UTR dala to ad nahi chalega.")
+            }
+            return
+        }
+        val repo = serverRepo ?: return
+        if (safeCurrentUser() == null) {
+            _uiState.update {
+                it.copy(toastMessage = "Payment UTR bhejne ke liye pehle Sign in karein.")
+            }
+            return
+        }
+        viewModelScope.launch {
+            val result = repo.submitAdPaymentUtr(
+                submissionId = submissionId,
+                companyName = companyName,
+                planLabel = planLabel,
+                utrNumber = cleanUtr,
+            )
+            if (result.isSuccess) {
+                onSuccess?.invoke()
+            }
+            _uiState.update { state ->
+                state.copy(
+                    toastMessage = result.fold(
+                        onSuccess = { "Payment aur UTR Owner ke paas verify hone gaya! Final approval ke baad ad chalega." },
+                        onFailure = { it.localizedMessage ?: "UTR submit nahi ho paya." },
+                    ),
+                )
+            }
+        }
+    }
+
+    /**
+     * Backward-compatible wrapper routing through the no-upfront-payment Step 1 review flow.
+     */
     fun submitAdForApproval(
         companyName: String,
         contactNumber: String,
@@ -2356,35 +2217,28 @@ class RewardsViewModel(
         mediaSummary: String = "",
         requireUtr: Boolean = false,
     ) {
-        val cleanUtr = utrNumber.trim().uppercase().filter { it.isLetterOrDigit() }
-        if (requireUtr && (cleanUtr.length < 12 || !isPlausibleRealUtr(cleanUtr))) {
-            _uiState.update {
-                it.copy(toastMessage = "PhonePe se paisa bhej ke, uska 12 number wala UTR yaha dalo!")
-            }
-            return
-        }
+        submitAdContentForReview(
+            submitterName = companyName,
+            contactNumber = contactNumber,
+            companyName = companyName,
+            adType = tagline.ifBlank { planLabel },
+            messageText = "",
+            mediaSummary = mediaSummary,
+        )
+    }
+
+    /**
+     * Step 3 -> 4: Owner approves content & unlocks the payment screen for the submitter.
+     */
+    fun approveAdForPayment(item: AdSubmissionItem) {
         val repo = serverRepo ?: return
-        if (safeCurrentUser() == null) {
-            _uiState.update {
-                it.copy(toastMessage = "Ad bhejne ke liye pehle Sign in karein.")
-            }
-            return
-        }
         viewModelScope.launch {
-            val result = repo.submitAdForApproval(
-                companyName = companyName,
-                contactNumber = contactNumber,
-                planLabel = planLabel,
-                tagline = tagline,
-                utrNumber = cleanUtr,
-                mediaSummary = mediaSummary,
-                requireUtr = requireUtr,
-            )
+            val result = repo.approveAdContentForPayment(item)
             _uiState.update { state ->
                 state.copy(
                     toastMessage = result.fold(
-                        onSuccess = { "Tumhara Ad Owner ke paas Approval ke liye gaya hai" },
-                        onFailure = { it.localizedMessage ?: state.toastMessage },
+                        onSuccess = { "Content OK! Ab user ko payment aur UTR ka option khul gaya hai." },
+                        onFailure = { it.localizedMessage ?: "Sirf verified Owner payment unlock kar sakta hai." },
                     ),
                 )
             }
@@ -2426,12 +2280,24 @@ class RewardsViewModel(
         }
     }
 
-    fun reviewAdSubmission(item: AdSubmissionItem, approve: Boolean) {
+    fun reviewAdSubmission(
+        item: AdSubmissionItem,
+        approve: Boolean,
+        placement: String = AdPlacement.ALL,
+        mediaUrl: String = "",
+        durationDaysOverride: Int? = null,
+    ) {
         val repo = serverRepo ?: return
         val planRupees = if (approve) parsePlanRupees(item.planLabel) else 0
         val (malik70Rupees, customer30Rupees) = RevenueSplitCalculator.split7030(planRupees)
         viewModelScope.launch {
-            val result = repo.reviewAdSubmission(item, approve)
+            val result = repo.reviewAdSubmission(
+                item = item,
+                approve = approve,
+                placement = placement,
+                mediaUrl = mediaUrl,
+                durationDaysOverride = durationDaysOverride,
+            )
             _uiState.update { state ->
                 if (result.isSuccess && approve) {
                     val newCompGross = state.adminState.companyAdGrossRupees + planRupees

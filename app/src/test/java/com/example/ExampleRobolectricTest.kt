@@ -179,6 +179,8 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("home_youtube_search_input").assertIsDisplayed()
     composeTestRule.onNodeWithTag("home_share_app_small_button").assertIsDisplayed()
     composeTestRule.onNodeWithText("App Share Karo, Coin Kamao", substring = false).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Dost ko share karo, coin kamao", substring = false).assertIsDisplayed()
+    composeTestRule.onNodeWithText("+50 Coin", substring = true).assertDoesNotExist()
     composeTestRule.onNodeWithTag("shorts_ads_two_column_section").assertIsDisplayed()
     composeTestRule.onNodeWithTag("home_screen_list")
       .performScrollToNode(hasTestTag("yt_search_result_M7lc1UVf-VE"))
@@ -201,10 +203,22 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithText("Aaj ka limit khatm", substring = true).assertDoesNotExist()
     composeTestRule.onNodeWithText("8791502271", substring = true).assertDoesNotExist()
     composeTestRule.onNodeWithText("70-30", substring = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("Har 10 second video dekhne par +1 Coin milega", substring = true).assertDoesNotExist()
 
     composeTestRule.onNodeWithTag("home_brand_ads_trailers_contact_box").assertIsDisplayed()
     composeTestRule.onNodeWithText("Contact us for brand ads and trailers", substring = false).assertIsDisplayed()
     composeTestRule.onNodeWithTag("home_brand_ads_trailers_contact_box").performClick()
+    composeTestRule.onNodeWithTag("brand_ads_contact_form_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("brand_form_name_input").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("brand_form_mobile_input").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("brand_form_company_input").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("brand_form_ad_type_input").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("brand_form_message_input").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("brand_form_payment_section").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("brand_form_upi_id").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("brand_form_utr_input").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("brand_form_approval_notice").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("brand_form_submit_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("owner_contact_revealed_number").assertIsDisplayed()
   }
 
@@ -643,7 +657,7 @@ class ExampleRobolectricTest {
 
     composeTestRule.onNodeWithTag("home_youtube_search_input").assertIsDisplayed()
     composeTestRule.onNodeWithTag("home_youtube_search_button").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Har 10 second video dekhne par +1 Coin milega", substring = false).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Har 10 second video dekhne par +1 Coin milega", substring = false).assertDoesNotExist()
     composeTestRule.onNodeWithText("Top Hindi Comedy Scene", substring = false).assertIsDisplayed()
     composeTestRule.onNodeWithText("100 Coin = ₹1", substring = true).assertDoesNotExist()
     composeTestRule.onNodeWithTag("yt_search_result_abc123XYZ99").performClick()
@@ -651,7 +665,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `youtube watch session awards coins and saves coin-only history entry`() {
+  fun `youtube watch session awards zero coins and records view only`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val storage = LocalRewardsStorage(context)
     val vm = RewardsViewModel(
@@ -664,6 +678,8 @@ class ExampleRobolectricTest {
       ),
     )
     val initialCoins = vm.uiState.value.userCoins
+    val initialViews = vm.uiState.value.videosWatchedCount
+    val initialPendingEvents = storage.loadPendingOwnerCoinEvents().size
     val ytVideo = com.example.model.YouTubeVideoResult(
       videoId = "abc123XYZ99",
       title = "Desi Music Hit",
@@ -674,20 +690,13 @@ class ExampleRobolectricTest {
     vm.openYouTubeVideo(ytVideo)
     assertEquals(ytVideo, vm.uiState.value.activeYouTubeVideo)
 
-    // 10 gross steps -> 3 user coins (30%) and 7 owner coins (70%) without any percentage labels
-    storage.saveYtGrossCoinsCounter(0)
     repeat(2) { vm.awardYouTubeWatchCoins(ytVideo, 5) }
-    assertEquals(initialCoins + 3, vm.uiState.value.userCoins)
+    assertEquals(initialCoins, vm.uiState.value.userCoins)
 
     vm.finishYouTubeWatchSession(ytVideo, watchedSeconds = 100, earnedCoins = 10)
-    val tx = vm.uiState.value.transactions.first()
-    assertEquals(3, tx.amountCoins)
-    assertTrue(tx.title.contains("Desi Music Hit"))
-    assertTrue(tx.subtitle.contains("01:40 dekha"))
-    assertFalse(tx.subtitle.contains("₹"))
-    assertFalse(tx.subtitle.contains("70%"))
-    assertFalse(tx.subtitle.contains("30%"))
-    assertEquals(7, storage.loadPendingOwnerCoinEvents().sumOf { it.ownerCoins })
+    assertEquals(initialCoins, vm.uiState.value.userCoins)
+    assertEquals(initialViews + 1, vm.uiState.value.videosWatchedCount)
+    assertEquals(initialPendingEvents, storage.loadPendingOwnerCoinEvents().size)
 
     vm.closeYouTubePlayer()
     assertEquals(null, vm.uiState.value.activeYouTubeVideo)

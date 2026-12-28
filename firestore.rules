@@ -412,8 +412,12 @@ service cloud.firestore {
         incoming().durationSec is int && incoming().durationSec >= 5 && incoming().durationSec <= 60 &&
         incoming().rewardCoinsPerView is int && incoming().rewardCoinsPerView >= 0 && incoming().rewardCoinsPerView <= 100 &&
         incoming().active is bool &&
+        (!('mediaUrl' in incoming()) || (incoming().mediaUrl is string && incoming().mediaUrl.size() <= 500)) &&
+        (!('placement' in incoming()) || (incoming().placement in ['ALL', 'HOME_SHORTS', 'FEED_INLINE', 'AUTO_POPUP'])) &&
+        (!('durationDays' in incoming()) || (incoming().durationDays in [1, 7, 30])) &&
+        (!('expiresAtEpochMs' in incoming()) || (incoming().expiresAtEpochMs is int && incoming().expiresAtEpochMs >= 0)) &&
         incoming().keys().hasAll(['companyName', 'tagline', 'contactOrUrl', 'planLabel', 'durationSec', 'rewardCoinsPerView', 'active', 'createdAt']) &&
-        incoming().keys().hasOnly(['companyName', 'tagline', 'contactOrUrl', 'planLabel', 'durationSec', 'rewardCoinsPerView', 'active', 'createdAt']) &&
+        incoming().keys().hasOnly(['companyName', 'tagline', 'contactOrUrl', 'planLabel', 'durationSec', 'rewardCoinsPerView', 'active', 'mediaUrl', 'placement', 'durationDays', 'expiresAtEpochMs', 'createdAt']) &&
         isValidTimestamp(incoming().createdAt);
       allow update: if isAdmin() && isValidId(adId);
       allow delete: if isAdmin();
@@ -469,7 +473,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 13. Pending Company Ad Submissions ("APNA PRACHAR KARWAO" — Malik YES required before live!)
+    // 13. Pending Company Ad Submissions (5-step no-upfront-payment flow: PENDING_REVIEW -> AWAITING_PAYMENT -> PAYMENT_SUBMITTED -> APPROVED)
     match /adSubmissions/{submissionId} {
       allow get: if isValidId(submissionId) && (isAdmin() || (isSignedIn() && existing().submitterUid == request.auth.uid));
       allow list: if isAdmin() || (isSignedIn() && resource.data.submitterUid == request.auth.uid);
@@ -480,17 +484,32 @@ service cloud.firestore {
         incoming().contactNumber is string && incoming().contactNumber.size() >= 8 && incoming().contactNumber.size() <= 20 &&
         incoming().planLabel is string && incoming().planLabel.size() >= 2 && incoming().planLabel.size() <= 60 &&
         incoming().tagline is string && incoming().tagline.size() <= 240 &&
+        (!('submitterName' in incoming()) || (incoming().submitterName is string && incoming().submitterName.size() <= 80)) &&
+        (!('adType' in incoming()) || (incoming().adType is string && incoming().adType.size() <= 140)) &&
+        (!('messageText' in incoming()) || (incoming().messageText is string && incoming().messageText.size() <= 600)) &&
         (!('utrNumber' in incoming()) || (incoming().utrNumber is string && incoming().utrNumber.size() <= 30)) &&
-        (!('mediaSummary' in incoming()) || (incoming().mediaSummary is string && incoming().mediaSummary.size() <= 120)) &&
-        incoming().status == 'PENDING' &&
+        (!('mediaSummary' in incoming()) || (incoming().mediaSummary is string && incoming().mediaSummary.size() <= 180)) &&
+        incoming().status in ['PENDING_REVIEW', 'PENDING'] &&
         incoming().keys().hasAll(['submitterUid', 'companyName', 'contactNumber', 'planLabel', 'tagline', 'status', 'createdAt']) &&
-        incoming().keys().hasOnly(['submitterUid', 'companyName', 'contactNumber', 'planLabel', 'tagline', 'utrNumber', 'mediaSummary', 'status', 'createdAt']) &&
+        incoming().keys().hasOnly(['submitterUid', 'submitterName', 'companyName', 'contactNumber', 'adType', 'messageText', 'planLabel', 'tagline', 'utrNumber', 'mediaSummary', 'status', 'createdAt']) &&
         isValidTimestamp(incoming().createdAt);
-      allow update: if isAdmin() &&
-        isValidId(submissionId) &&
-        incoming().status in ['APPROVED', 'REJECTED', 'BLOCKED_FAKE_UTR'] &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedAt']) &&
-        (!('reviewedAt' in incoming()) || isValidTimestamp(incoming().reviewedAt));
+      allow update: if isValidId(submissionId) && (
+        (
+          isAdmin() &&
+          incoming().status in ['AWAITING_PAYMENT', 'APPROVED', 'REJECTED', 'BLOCKED_FAKE_UTR'] &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedAt']) &&
+          (!('reviewedAt' in incoming()) || isValidTimestamp(incoming().reviewedAt))
+        ) || (
+          isSignedIn() &&
+          existing().submitterUid == request.auth.uid &&
+          existing().status == 'AWAITING_PAYMENT' &&
+          incoming().status == 'PAYMENT_SUBMITTED' &&
+          incoming().planLabel is string && incoming().planLabel.size() >= 2 && incoming().planLabel.size() <= 60 &&
+          incoming().utrNumber is string && incoming().utrNumber.size() >= 10 && incoming().utrNumber.size() <= 30 &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['planLabel', 'utrNumber', 'status', 'paymentSubmittedAt']) &&
+          (!('paymentSubmittedAt' in incoming()) || isValidTimestamp(incoming().paymentSubmittedAt))
+        )
+      );
       allow delete: if isAdmin();
     }
 

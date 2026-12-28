@@ -199,12 +199,12 @@ fun VideoPlayerDialog(
 
                     Text(
                         text = if (video.isWatched) {
-                            "Is Video par +${video.rewardCoins} Coin aapko mil chuka hai • 1 Video = 1 Baar"
+                            "Ye video view save ho chuka hai • Coin sirf Company Ads par milte hain"
                         } else {
-                            "Is Video ko dekhne par +${video.rewardCoins} Coin milenge"
+                            "Coin sirf Company Ads dekhne par milte hain"
                         },
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color(0xFF86EFAC),
+                        color = Color(0xFFD1D5DB),
                         textAlign = TextAlign.Center,
                     )
 
@@ -248,7 +248,7 @@ fun VideoPlayerDialog(
                     ) {
                         Text(
                             text = if (openedOnce && !video.isWatched) {
-                                "Save Karo & +${video.rewardCoins} Coin Pao"
+                                "View Save Karo"
                             } else {
                                 stringResource(R.string.player_close)
                             },

@@ -910,3 +910,170 @@ test("ownerCoinEvents allows signed-in user to create unsettled event and strict
   );
 });
 
+test("5-step ad approval flow blocks upfront bypass and enforces Owner review before payment unlock", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const realAdminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: "naushadtwo@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // Step 1: Alice submits ad request with NO upfront payment/UTR
+  await assertSucceeds(
+    aliceDb.collection("adSubmissions").doc("as_step_1").set({
+      submitterUid: ALICE_UID,
+      submitterName: "Alice Kumar",
+      companyName: "Alice Sweets",
+      contactNumber: "9876543210",
+      adType: "Diwali Sweet Box Video",
+      messageText: "Hamara brand ad chalana hai",
+      planLabel: "Review Pending",
+      tagline: "Diwali Sweet Box Video",
+      mediaSummary: "Video Chuna Gaya",
+      status: "PENDING_REVIEW",
+      createdAt: now,
+    })
+  );
+
+  // Alice CANNOT skip content review or self-approve
+  await assertFails(
+    aliceDb.collection("adSubmissions").doc("as_step_1").update({
+      status: "AWAITING_PAYMENT",
+    })
+  );
+  await assertFails(
+    aliceDb.collection("adSubmissions").doc("as_step_1").update({
+      status: "PAYMENT_SUBMITTED",
+      planLabel: "1 Din - ₹499",
+      utrNumber: "431982765439",
+      paymentSubmittedAt: now,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("adSubmissions").doc("as_step_1").update({
+      status: "APPROVED",
+    })
+  );
+
+  // Step 3: Owner approves content -> unlocks payment (AWAITING_PAYMENT)
+  await assertSucceeds(
+    realAdminDb.collection("adSubmissions").doc("as_step_1").update({
+      status: "AWAITING_PAYMENT",
+      reviewedAt: now,
+    })
+  );
+
+  // Bob CANNOT submit payment for Alice's approved request
+  await assertFails(
+    bobDb.collection("adSubmissions").doc("as_step_1").update({
+      status: "PAYMENT_SUBMITTED",
+      planLabel: "1 Din - ₹499",
+      utrNumber: "431982765439",
+      paymentSubmittedAt: now,
+    })
+  );
+
+  // Step 5: Alice submits plan + valid UTR after Owner approval
+  await assertSucceeds(
+    aliceDb.collection("adSubmissions").doc("as_step_1").update({
+      status: "PAYMENT_SUBMITTED",
+      planLabel: "7 Din - ₹1999",
+      utrNumber: "431982765439",
+      paymentSubmittedAt: now,
+    })
+  );
+
+  // Alice CANNOT self-approve after payment submit
+  await assertFails(
+    aliceDb.collection("adSubmissions").doc("as_step_1").update({
+      status: "APPROVED",
+    })
+  );
+
+  // Owner final-approves after verifying payment & UTR
+  await assertSucceeds(
+    realAdminDb.collection("adSubmissions").doc("as_step_1").update({
+      status: "APPROVED",
+      reviewedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("companyAds supports placement, mediaUrl, durationDays (1/7/30), and expiresAtEpochMs strictly for Owner", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const realAdminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: "naushadtwo@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 1000);
+  const expiresAt = Date.now() + 7 * 86400000;
+
+  await assertSucceeds(
+    realAdminDb.collection("companyAds").doc("ad_live_7d").set({
+      companyName: "Alice Sweets",
+      tagline: "Taaza Mithai Offer",
+      contactOrUrl: "9876543210",
+      planLabel: "7 Din - ₹1999",
+      durationSec: 30,
+      rewardCoinsPerView: 20,
+      active: true,
+      mediaUrl: "https://example.com/ad.mp4",
+      placement: "HOME_SHORTS",
+      durationDays: 7,
+      expiresAtEpochMs: expiresAt,
+      createdAt: now,
+    })
+  );
+
+  // Invalid placement or invalid durationDays rejected even for admin
+  await assertFails(
+    realAdminDb.collection("companyAds").doc("ad_bad_placement").set({
+      companyName: "Alice Sweets",
+      tagline: "Bad Placement",
+      contactOrUrl: "9876543210",
+      planLabel: "7 Din - ₹1999",
+      durationSec: 30,
+      rewardCoinsPerView: 20,
+      active: true,
+      placement: "UNKNOWN_SLOT",
+      durationDays: 7,
+      expiresAtEpochMs: expiresAt,
+      createdAt: now,
+    })
+  );
+  await assertFails(
+    realAdminDb.collection("companyAds").doc("ad_bad_days").set({
+      companyName: "Alice Sweets",
+      tagline: "Bad Days",
+      contactOrUrl: "9876543210",
+      planLabel: "15 Din",
+      durationSec: 30,
+      rewardCoinsPerView: 20,
+      active: true,
+      placement: "ALL",
+      durationDays: 15,
+      expiresAtEpochMs: expiresAt,
+      createdAt: now,
+    })
+  );
+
+  // Ordinary users cannot create, toggle, or delete companyAds
+  await assertFails(
+    aliceDb.collection("companyAds").doc("ad_user_hack").set({
+      companyName: "Fake Co",
+      tagline: "Hack",
+      contactOrUrl: "9999999999",
+      planLabel: "1 Din - ₹499",
+      durationSec: 30,
+      rewardCoinsPerView: 20,
+      active: true,
+      placement: "ALL",
+      durationDays: 1,
+      expiresAtEpochMs: expiresAt,
+      createdAt: now,
+    })
+  );
+  await assertFails(aliceDb.collection("companyAds").doc("ad_live_7d").update({ active: false }));
+  await assertFails(aliceDb.collection("companyAds").doc("ad_live_7d").delete());
+});

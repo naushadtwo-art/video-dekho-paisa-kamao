@@ -172,14 +172,18 @@ data class ServerVideoSubmissionDoc(
 data class ServerAdSubmissionDoc(
     @DocumentId val id: String = "",
     val submitterUid: String = "",
+    val submitterName: String = "",
     val companyName: String = "",
     val contactNumber: String = "",
-    val planLabel: String = "7 Din - ₹1999",
+    val adType: String = "",
+    val messageText: String = "",
+    val planLabel: String = "Review Pending",
     val tagline: String = "",
     val utrNumber: String = "",
     val mediaSummary: String = "",
-    val status: String = SubmissionStatus.PENDING,
+    val status: String = SubmissionStatus.PENDING_REVIEW,
     @ServerTimestamp val createdAt: Timestamp? = null,
+    val paymentSubmittedAt: Timestamp? = null,
 )
 
 @Keep
@@ -199,9 +203,13 @@ data class ServerCompanyAdDoc(
     val companyName: String = "",
     val tagline: String = "",
     val contactOrUrl: String = "",
-    val planLabel: String = "1 Din ka Ad - ₹499",
+    val mediaUrl: String = "",
+    val planLabel: String = "1 Din - ₹499",
+    val placement: String = com.example.model.AdPlacement.ALL,
+    val durationDays: Long = 1L,
+    val expiresAtEpochMs: Long = 0L,
     val durationSec: Long = 30L,
-    val rewardCoinsPerView: Long = 10L,
+    val rewardCoinsPerView: Long = 20L,
     val active: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
 )
@@ -1044,8 +1052,9 @@ class ServerRewardsRepository(
         referrerCode: String,
         deviceHash: String,
         currentCoins: Int,
-        referralCoins: Int = 50,
+        referralCoins: Int = 0,
     ): Result<Unit> {
+        if (referralCoins <= 0) return Result.success(Unit)
         val cleanCode = referrerCode.trim().uppercase()
         val refId = "${cleanCode}_${deviceHash.take(24)}"
         val path = "referrals/$refId"
@@ -1148,12 +1157,21 @@ class ServerRewardsRepository(
                     ServerCompanyAdDoc::class.java,
                     DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
                 ).map { doc ->
+                    val safeDays = when (doc.durationDays.toInt()) {
+                        30 -> 30
+                        7 -> 7
+                        else -> com.example.model.extractAdDurationDays(doc.planLabel)
+                    }
                     RealCompanyAd(
                         id = doc.id,
                         companyName = doc.companyName,
                         tagline = doc.tagline,
                         contactOrUrl = doc.contactOrUrl,
+                        mediaUrl = doc.mediaUrl,
                         planLabel = doc.planLabel,
+                        placement = com.example.model.AdPlacement.normalize(doc.placement),
+                        durationDays = safeDays,
+                        expiresAtEpochMs = doc.expiresAtEpochMs,
                         durationSec = doc.durationSec.toInt().coerceIn(5, 60),
                         rewardCoinsPerView = doc.rewardCoinsPerView.toInt().coerceIn(0, 100),
                         active = doc.active,
@@ -1244,6 +1262,9 @@ class ServerRewardsRepository(
         contactOrUrl: String,
         planLabel: String,
         rewardCoinsPerView: Int,
+        mediaUrl: String = "",
+        placement: String = com.example.model.AdPlacement.ALL,
+        durationDays: Int = 1,
     ): Result<Unit> {
         val path = "companyAds"
         return try {
@@ -1254,12 +1275,23 @@ class ServerRewardsRepository(
             val cleanTag = tagline.trim()
             require(cleanName.length >= 2) { "Company ka Naam likhein" }
             require(cleanTag.length >= 2) { "Ad ka message likhein" }
+            val safeDays = when (durationDays) {
+                30 -> 30
+                7 -> 7
+                else -> 1
+            }
+            val safePlacement = com.example.model.AdPlacement.normalize(placement)
+            val expiresAt = com.example.model.computeAdExpiryEpochMs(safeDays)
             db.collection("companyAds").document().set(
                 mapOf(
                     "companyName" to cleanName.take(120),
                     "tagline" to cleanTag.take(240),
                     "contactOrUrl" to contactOrUrl.trim().take(300),
+                    "mediaUrl" to mediaUrl.trim().take(500),
                     "planLabel" to planLabel.trim().take(60),
+                    "placement" to safePlacement,
+                    "durationDays" to safeDays.toLong(),
+                    "expiresAtEpochMs" to expiresAt,
                     "durationSec" to 30L,
                     "rewardCoinsPerView" to rewardCoinsPerView.coerceIn(0, 100).toLong(),
                     "active" to true,
@@ -1470,83 +1502,107 @@ class ServerRewardsRepository(
         }
     }
 
-    suspend fun submitAdForApproval(
-        companyName: String,
+    /**
+     * Step 1 & 2 (NO upfront payment): Saves user's content details to Firestore
+     * with status = PENDING_REVIEW so the Owner can check before unlocking payment.
+     */
+    suspend fun submitAdContentForReview(
+        submitterName: String,
         contactNumber: String,
-        planLabel: String,
-        tagline: String,
-        utrNumber: String = "",
-        mediaSummary: String = "",
-        requireUtr: Boolean = false,
-    ): Result<Unit> {
+        companyName: String,
+        adType: String,
+        messageText: String,
+        mediaSummary: String,
+    ): Result<String> {
         val path = "adSubmissions"
         return try {
             val uid = requireUserId()
-            val cleanCompany = companyName.trim().take(120)
+            val cleanName = submitterName.trim().take(80)
             val cleanPhone = contactNumber.trim().take(20)
-            val cleanUtr = utrNumber.trim().uppercase().filter { it.isLetterOrDigit() }.take(30)
-            val cleanMediaSummary = mediaSummary.trim().take(120)
-            require(cleanCompany.length >= 2) { "Company ka Naam likhein" }
+            val cleanCompany = companyName.trim().take(120)
+            val cleanAdType = adType.trim().take(140)
+            val cleanMsg = messageText.trim().take(600)
+            val cleanMedia = mediaSummary.trim().take(180)
+            require(cleanName.length >= 2) { "Apna Naam likhein" }
             require(cleanPhone.length >= 8) { "Sahi Mobile Number daalein" }
-
-            if (requireUtr) {
-                if (cleanUtr.length < 12 || !isPlausibleRealUtr(cleanUtr)) {
-                    return Result.failure(
-                        IllegalArgumentException("Bina 12 number wala UTR dale Ad nahi jayega! PhonePe se paisa bhej ke 12-number UTR daalein."),
-                    )
-                }
-                val utrRef = db.collection("usedUtrs").document(cleanUtr)
-                if (utrRef.get().await().exists()) {
-                    return Result.failure(
-                        IllegalStateException("Ye UTR pehle hi use ho chuka hai! Fake UTR par Ad Block ho jayega aur paisa wapas nahi milega."),
-                    )
-                }
-                val adRef = db.collection("adSubmissions").document()
-                val batch = db.batch()
-                batch.set(
-                    utrRef,
-                    mapOf(
-                        "utrNumber" to cleanUtr,
-                        "submitterUid" to uid,
-                        "companyName" to cleanCompany,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                    ),
-                )
-                batch.set(
-                    adRef,
-                    mapOf(
-                        "submitterUid" to uid,
-                        "companyName" to cleanCompany,
-                        "contactNumber" to cleanPhone,
-                        "planLabel" to planLabel.trim().take(60),
-                        "tagline" to tagline.trim().ifBlank { "$planLabel Company Ad" }.take(240),
-                        "utrNumber" to cleanUtr,
-                        "mediaSummary" to cleanMediaSummary,
-                        "status" to SubmissionStatus.PENDING,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                    ),
-                )
-                batch.commit().await()
-            } else {
-                db.collection("adSubmissions").document().set(
-                    mapOf(
-                        "submitterUid" to uid,
-                        "companyName" to cleanCompany,
-                        "contactNumber" to cleanPhone,
-                        "planLabel" to planLabel.trim().take(60),
-                        "tagline" to tagline.trim().ifBlank { "$planLabel Company Ad" }.take(240),
-                        "utrNumber" to cleanUtr,
-                        "mediaSummary" to cleanMediaSummary,
-                        "status" to SubmissionStatus.PENDING,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                    ),
-                ).await()
-            }
-            Result.success(Unit)
+            require(cleanCompany.length >= 2) { "Company ka Naam likhein" }
+            require(cleanAdType.length >= 2) { "Ad / Trailer / Video kis cheez ka hai, likhein" }
+            val docRef = db.collection("adSubmissions").document()
+            docRef.set(
+                mapOf(
+                    "submitterUid" to uid,
+                    "submitterName" to cleanName,
+                    "companyName" to cleanCompany,
+                    "contactNumber" to cleanPhone,
+                    "adType" to cleanAdType,
+                    "messageText" to cleanMsg,
+                    "planLabel" to "Review Pending",
+                    "tagline" to cleanAdType.take(240),
+                    "mediaSummary" to cleanMedia,
+                    "status" to SubmissionStatus.PENDING_REVIEW,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            Result.success(docRef.id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Step 5 (ONLY unlocked after Owner approves content to AWAITING_PAYMENT):
+     * Reserves unique UTR in usedUtrs and transitions the submission to PAYMENT_SUBMITTED.
+     */
+    suspend fun submitAdPaymentUtr(
+        submissionId: String,
+        companyName: String,
+        planLabel: String,
+        utrNumber: String,
+    ): Result<Unit> {
+        val path = "adSubmissions/$submissionId"
+        return try {
+            val uid = requireUserId()
+            val cleanUtr = utrNumber.trim().uppercase().filter { it.isLetterOrDigit() }.take(30)
+            if (cleanUtr.length < 12 || !isPlausibleRealUtr(cleanUtr)) {
+                return Result.failure(
+                    IllegalArgumentException("Sahi 12-number UTR dalein. Galat ya jhootha UTR dala to ad nahi chalega."),
+                )
+            }
+            val utrRef = db.collection("usedUtrs").document(cleanUtr)
+            if (utrRef.get().await().exists()) {
+                return Result.failure(
+                    IllegalStateException("Ye UTR pehle hi use ho chuka hai! Galat ya jhootha UTR dala to ad nahi chalega."),
+                )
+            }
+            val subRef = db.collection("adSubmissions").document(submissionId)
+            val batch = db.batch()
+            batch.set(
+                utrRef,
+                mapOf(
+                    "utrNumber" to cleanUtr,
+                    "submitterUid" to uid,
+                    "companyName" to companyName.trim().ifBlank { "Company Ad" }.take(120),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            batch.update(
+                subRef,
+                mapOf(
+                    "planLabel" to planLabel.trim().take(60),
+                    "utrNumber" to cleanUtr,
+                    "status" to SubmissionStatus.PAYMENT_SUBMITTED,
+                    "paymentSubmittedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
@@ -1563,20 +1619,7 @@ class ServerRewardsRepository(
                         ServerAdSubmissionDoc::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
                     ).sortedByDescending { it.createdAt?.seconds ?: 0L }.map { doc ->
-                        AdSubmissionItem(
-                            id = doc.id,
-                            submitterUid = doc.submitterUid,
-                            companyName = doc.companyName,
-                            contactNumber = doc.contactNumber,
-                            planLabel = doc.planLabel,
-                            tagline = doc.tagline,
-                            utrNumber = doc.utrNumber,
-                            mediaSummary = doc.mediaSummary,
-                            status = doc.status,
-                            dateTimeText = doc.createdAt?.toDate()?.let {
-                                SimpleDateFormat("dd MMM, hh:mm a", Locale.ENGLISH).format(it)
-                            } ?: formattedNow(),
-                        )
+                        doc.toAdSubmissionItem()
                     }
                 }
                 .catch { error ->
@@ -1589,6 +1632,26 @@ class ServerRewardsRepository(
                     }
                     emit(emptyList())
                 },
+        )
+    }
+
+    private fun ServerAdSubmissionDoc.toAdSubmissionItem(): AdSubmissionItem {
+        val fmt = SimpleDateFormat("dd MMM, hh:mm a", Locale.ENGLISH)
+        return AdSubmissionItem(
+            id = id,
+            submitterUid = submitterUid,
+            submitterName = submitterName,
+            companyName = companyName,
+            contactNumber = contactNumber,
+            adType = adType,
+            messageText = messageText,
+            planLabel = planLabel,
+            tagline = tagline,
+            utrNumber = utrNumber,
+            mediaSummary = mediaSummary,
+            status = status,
+            dateTimeText = createdAt?.toDate()?.let { fmt.format(it) } ?: formattedNow(),
+            paymentSubmittedAtText = paymentSubmittedAt?.toDate()?.let { fmt.format(it) } ?: "",
         )
     }
 
@@ -1649,20 +1712,7 @@ class ServerRewardsRepository(
                         ServerAdSubmissionDoc::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
                     ).map { doc ->
-                        AdSubmissionItem(
-                            id = doc.id,
-                            submitterUid = doc.submitterUid,
-                            companyName = doc.companyName,
-                            contactNumber = doc.contactNumber,
-                            planLabel = doc.planLabel,
-                            tagline = doc.tagline,
-                            utrNumber = doc.utrNumber,
-                            mediaSummary = doc.mediaSummary,
-                            status = doc.status,
-                            dateTimeText = doc.createdAt?.toDate()?.let {
-                                SimpleDateFormat("dd MMM, hh:mm a", Locale.ENGLISH).format(it)
-                            } ?: formattedNow(),
-                        )
+                        doc.toAdSubmissionItem()
                     }
                 }
                 .catch { error ->
@@ -1714,7 +1764,37 @@ class ServerRewardsRepository(
         }
     }
 
-    suspend fun reviewAdSubmission(item: AdSubmissionItem, approve: Boolean): Result<Unit> {
+    /**
+     * Step 3 -> 4: Owner approves the submitted content and unlocks the payment section.
+     */
+    suspend fun approveAdContentForPayment(item: AdSubmissionItem): Result<Unit> {
+        val path = "adSubmissions/${item.id}"
+        return try {
+            if (!isVerifiedOwnerAdmin()) {
+                return Result.failure(SecurityException("Sirf verified Owner payment unlock kar sakta hai"))
+            }
+            db.collection("adSubmissions").document(item.id).update(
+                mapOf(
+                    "status" to SubmissionStatus.AWAITING_PAYMENT,
+                    "reviewedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun reviewAdSubmission(
+        item: AdSubmissionItem,
+        approve: Boolean,
+        placement: String = com.example.model.AdPlacement.ALL,
+        mediaUrl: String = "",
+        durationDaysOverride: Int? = null,
+    ): Result<Unit> {
         val path = "adSubmissions/${item.id}"
         return try {
             if (!isVerifiedOwnerAdmin()) {
@@ -1730,13 +1810,24 @@ class ServerRewardsRepository(
                 ),
             )
             if (approve) {
+                val safeDays = when (durationDaysOverride ?: com.example.model.extractAdDurationDays(item.planLabel)) {
+                    30 -> 30
+                    7 -> 7
+                    else -> 1
+                }
+                val safePlacement = com.example.model.AdPlacement.normalize(placement)
+                val expiresAt = com.example.model.computeAdExpiryEpochMs(safeDays)
                 batch.set(
                     db.collection("companyAds").document(),
                     mapOf(
                         "companyName" to item.companyName.take(120),
-                        "tagline" to item.tagline.ifBlank { "${item.planLabel} Sponsor Ad" }.take(240),
+                        "tagline" to item.adType.ifBlank { item.tagline.ifBlank { "${item.planLabel} Sponsor Ad" } }.take(240),
                         "contactOrUrl" to item.contactNumber.take(300),
+                        "mediaUrl" to mediaUrl.trim().take(500),
                         "planLabel" to item.planLabel.take(60),
+                        "placement" to safePlacement,
+                        "durationDays" to safeDays.toLong(),
+                        "expiresAtEpochMs" to expiresAt,
                         "durationSec" to 30L,
                         "rewardCoinsPerView" to com.example.model.RewardsUiState.AD_WATCH_REWARD_COINS.toLong(),
                         "active" to true,

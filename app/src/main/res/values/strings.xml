@@ -40,9 +40,9 @@
     <string name="home_watch_ad_cta">Ad Chalao</string>
     <string name="home_featured_videos">Naye Entertainment Videos</string>
     <string name="home_see_all">Sab Dekho</string>
-    <string name="home_demo_note">Ad aur Video dono dekhne par aapko Coins milte hain (1 Video = 1 Baar).</string>
+    <string name="home_demo_note">Coin sirf Company Ads dekhne par milte hain.</string>
     <string name="videos_header">Asli Videos (Owner Approved)</string>
-    <string name="videos_subtitle">Sirf asli logo ki bheji hui Videos — Har Video dekhne par +30 Coin milega!</string>
+    <string name="videos_subtitle">Sirf asli logo ki bheji hui Videos — Coin sirf Company Ads dekhne par milte hain!</string>
     <string name="videos_watched">Dekha</string>
     <string name="videos_watch_now">Video Kholo</string>
     <string name="videos_already_rewarded">View record ho chuka hai</string>
@@ -52,18 +52,18 @@
     <string name="player_seconds_left">%1$d sec baaki</string>
     <string name="player_close">Band Karo</string>
     <string name="tasks_header">Real Tasks</string>
-    <string name="tasks_subtitle">Asli Company Ad aur Video dekh kar Coin kamayein</string>
+    <string name="tasks_subtitle">Asli Company Ad dekh kar Coin kamayein</string>
     <string name="tasks_completed">Poora hua</string>
     <string name="tasks_claim">Claim</string>
     <string name="tasks_go">Shuru</string>
     <string name="wallet_header">Mera Real Wallet</string>
-    <string name="wallet_subtitle">100 Coin = ₹1 (1000 Coin = ₹10) • Har Ad aur Video dekhne par Coin milta hai</string>
+    <string name="wallet_subtitle">100 Coin = ₹1 (1000 Coin = ₹10) • Sirf Company Ad dekhne par Coin milta hai</string>
     <string name="wallet_coins_label">Asli Kamaye Coins</string>
     <string name="wallet_coin_rate">100 Coin = ₹1</string>
     <string name="wallet_videos_count">Videos Dekhe</string>
     <string name="wallet_ads_count">Asli Ads Dekhe</string>
     <string name="wallet_history">Real History (Kis Video / Ad se Kitna Mila)</string>
-    <string name="wallet_empty_history">Abhi koi real earning nahi hui hai. Video ya Ad dekh kar Coin kamayein!</string>
+    <string name="wallet_empty_history">Abhi koi real earning nahi hui hai. Company Ad dekh kar Coin kamayein!</string>
     <string name="wallet_demo_info">Sabhi counters server se judkar asli data dikhate hain. Real Bank/UPI payout payment gateway ya Owner approval ke baad hota hai.</string>
     <string name="wallet_user_upi_title">UPI Se Paise Nikalo</string>
     <string name="wallet_user_upi_label">UPI Number (10 digit) ya UPI ID (GPay / PhonePe / Paytm)</string>
@@ -73,7 +73,7 @@
     <string name="wallet_pan_name_label">PAN Card par Likha Naam</string>
     <string name="wallet_bank_name_label">Bank Account / UPI par Likha Naam</string>
     <string name="wallet_pan_rule_note">1 PAN Card sirf 1 ID me chalega. PAN aur Bank/UPI naam bilkul match hona chahiye. Aadhaar kabhi nahi manga jayega.</string>
-    <string name="wallet_owner_split_note">Video aur Ad dekh kar roz Coins kamayein — 1000 Coin = ₹10 seedha UPI me!</string>
+    <string name="wallet_owner_split_note">Company Ads dekh kar roz Coins kamayein — 1000 Coin = ₹10 seedha UPI me!</string>
     <string name="admin_page_title">OWNER CONTROL - Admin Only</string>
     <string name="admin_page_subtitle">Sirf Owner ke liye • Kamai aur Approval Panel</string>
     <string name="admin_owner_share_banner">Company Ad aur Video se hone wali poori kamai aur customer rewards ka live hisab yahan dikhta hai.</string>
@@ -112,7 +112,7 @@
     <string name="status_pending_owner">Owner Approval Baaki</string>
     <string name="status_approved_owner">Paid • Owner ne Approve kiya</string>
     <string name="status_rejected_owner">Owner ne Reject kiya</string>
-    <string name="refer_friend_cta">DOST KO BHEJO - 50 Coin Pao</string>
+    <string name="refer_friend_cta">DOST KO SHARE KARO</string>
     <string name="refer_friend_subtitle">WhatsApp pe ek click me Contact aur Group me bhejein</string>
     <string name="share_all_cta">App Share Karo, Coin Kamao</string>
     <string name="share_all_subtitle">WhatsApp, Facebook, Instagram, YouTube par share karein</string>
@@ -122,7 +122,7 @@
     <string name="install_share_pdf_cta">PDF Guide Bhejo (3 Step)</string>
     <string name="install_share_photo_cta">Photo Guide Bhejo (3 Step)</string>
     <string name="company_ad_revenue_split">Is Ad ko poora dekhne par aapko Reward Coins milte hain</string>
-    <string name="referral_rules_note">Dost link se app install karke login kare tab +50 Coin milenge!</string>
+    <string name="referral_rules_note">Dost ko share karo, coin kamao</string>
     <string name="home_company_banner_title">APNA PRACHAR KARWAO</string>
     <string name="home_company_banner_sub">1 Din - ₹499 • 7 Din - ₹1999 • 30 Din - ₹4999</string>
     <string name="home_company_banner_cta">APNA PRACHAR KARWAO</string>
@@ -170,9 +170,31 @@
     <string name="home_brand_ads_trailers_title">Contact us for brand ads and trailers</string>
     <string name="home_brand_ads_trailers_subtitle">Brand Ads, Movie Trailers aur Promotion lagwane ke liye sampark karein</string>
     <string name="home_brand_ads_trailers_cta">Contact</string>
+    <string name="brand_contact_form_subtitle">Form bharke Submit karein — aapki detail seedha hamare WhatsApp par aa jayegi.</string>
+    <string name="brand_contact_field_name">Naam</string>
+    <string name="brand_contact_field_mobile">Mobile Number</string>
+    <string name="brand_contact_field_company">Company ka Naam</string>
+    <string name="brand_contact_field_ad_type">Ad / Trailer / Video kis cheez ka hai</string>
+    <string name="brand_contact_field_message">Message</string>
+    <string name="brand_contact_upi_label">Payment UPI ID</string>
+    <string name="brand_contact_upi_hint">Ad lagane ke liye pehle UPI par payment karein</string>
+    <string name="brand_contact_field_utr">UTR Number bharein (payment ke baad mila number)</string>
+    <string name="brand_contact_approval_notice">Pehle check, phir approval, phir payment, phir ad lagega. Bina approval ke payment nahi liya jayega.</string>
+    <string name="brand_contact_submit_cta">Check Ke Liye Submit Karein</string>
+    <string name="ad_safety_heading">Zaroori Suraksha Niyam:</string>
+    <string name="ad_safety_rule_illegal">Gandi, galat, scam ya kanoon ke khilaf video cancel ho jayegi.</string>
+    <string name="ad_safety_rule_fake_utr">Galat ya jhootha UTR dala to ad nahi chalega.</string>
+    <string name="ad_safety_rule_process">Pehle check, phir approval, phir payment, phir ad lagega.</string>
+    <string name="ad_status_section_title">Aapke Request ka Status</string>
+    <string name="ad_status_pending_review">Owner check kar rahe hain — Approval ke baad hi payment khulega.</string>
+    <string name="ad_status_awaiting_payment">Approved! Ab Payment Karein</string>
+    <string name="ad_status_payment_submitted">Payment aur UTR check ho raha hai — Final approval ke baad ad chalega.</string>
+    <string name="ad_status_approved">FINAL APPROVED — Aapka Ad ab live chal raha hai!</string>
+    <string name="ad_status_rejected">Cancel — Video/Ad approve nahi hua. Koi payment nahi liya gaya.</string>
+    <string name="ad_status_blocked_fake_utr">Fake UTR ki wajah se Ad cancel/block ho gaya.</string>
     <string name="real_stats_video_views">Total Video Views</string>
     <string name="real_stats_ad_views">Total Ad Views</string>
-    <string name="real_coin_rule_note">Ad aur Video dono dekhne par aapko Coins milte hain!</string>
+    <string name="real_coin_rule_note">Coin sirf Company Ads dekhne par milte hain!</string>
     <string name="admin_manage_videos_title">Asli Video App Me Daalo (Owner Only)</string>
     <string name="admin_manage_videos_hint">WhatsApp pe mili asli Video ka Title aur Link (YouTube/MP4/Drive) yaha daalein. Band/Chalu ya Delete bhi kar sakte hain.</string>
     <string name="admin_manage_ads_title">Asli Company Ad Chalao (Owner Only)</string>
@@ -249,7 +271,7 @@
     <string name="promo_download_photo_cta">App ki Photo Download Karo</string>
     <string name="promo_download_video_cta">App ki Video Download Karo</string>
     <string name="promo_social_hint">Facebook, Instagram, YouTube pe daalo, logo ko jodo</string>
-    <string name="promo_bonus_500">Link se dost app install karke login kare to +50 Coin milega</string>
+    <string name="promo_bonus_500">Dost ko share karo, coin kamao</string>
     <string name="share_whatsapp_cta">WhatsApp Pe Bhejo</string>
     <string name="share_facebook_cta">Facebook Pe Daalo</string>
     <string name="share_instagram_cta">Instagram Pe Daalo</string>
@@ -278,8 +300,8 @@
     <string name="admin_payment_approve_cta">APPROVE - Paisa aa gaya hai, Ad Chalao</string>
     <string name="admin_payment_reject_cta">REJECT - Paisa nahi aaya, Ad mat chalao</string>
     <string name="ad_30_percent_notice">Is Ad ko poora dekhne par aapko Coin bonus milega</string>
-    <string name="video_30_percent_notice">Is Video ko poora dekhne par aapko Coin bonus milega</string>
-    <string name="video_30_percent_tumko">Is Video ko dekhne par +30 Coin milenge</string>
+    <string name="video_30_percent_notice">Coin sirf Company Ads dekhne par milte hain</string>
+    <string name="video_30_percent_tumko">Coin sirf Company Ads dekhne par milte hain</string>
     <string name="ad_upi_axl_instruction">UPI QR se payment karke 12 digit ka UTR dalo</string>
     <string name="auth_login_first_banner">Google Login Karein aur Coin Kamayein</string>
     <string name="wallet_account_card_title">Verified Account</string>
@@ -303,15 +325,15 @@
     <string name="yt_search_loading">YouTube se video dhundh rahe hain…</string>
     <string name="yt_search_empty">Is search ke liye koi video nahi mila. Doosra naam likh kar try karo.</string>
     <string name="yt_search_retry">Dobara koshish karo</string>
-    <string name="yt_search_coin_rate">Har 10 second video dekhne par +1 Coin milega</string>
+    <string name="yt_search_coin_rate"></string>
     <string name="yt_search_key_missing">YouTube search abhi chalu nahi hai — pehle API key set karo.</string>
     <string name="yt_search_no_internet">Internet nahi hai ya connection toot gaya. Internet chalu karke dobara search karo.</string>
     <string name="yt_search_api_error">Video search abhi nahi ho paya. Thodi der baad dobara try karo.</string>
     <string name="yt_search_key_or_quota_error">YouTube API key sahi nahi hai ya aaj ka search quota khatm ho gaya hai.</string>
     <string name="yt_player_header">YouTube Player</string>
     <string name="yt_player_more_videos">Dusre Videos</string>
-    <string name="yt_player_playing_hint">Video chal raha hai — coins jud rahe hain</string>
-    <string name="yt_player_paused_hint">Video play karo coin kamane ke liye</string>
+    <string name="yt_player_playing_hint">Video chal raha hai</string>
+    <string name="yt_player_paused_hint">Video play karein</string>
     <string name="yt_player_embed_error">Ye video app ke andar nahi chal sakta. Neeche se dusra video chuno.</string>
     <string name="cd_yt_search">YouTube par search karo</string>
     <string name="app_update_title">Naya Update Aaya Hai</string>

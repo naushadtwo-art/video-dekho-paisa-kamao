@@ -544,13 +544,13 @@ object PromoMediaGenerator {
                 canvas.drawText("Video Dekho,", width / 2f, 434f * scale, titlePaint)
                 canvas.drawText("Ad Dekho,", width / 2f, 488f * scale, titlePaint)
                 canvas.drawText("Roz Paisa Kamao!", width / 2f, 542f * scale, Paint(titlePaint).apply { color = Color.parseColor("#86EFAC") })
-                canvas.drawText("Video Dekho • +30 Coins Pao", width / 2f, 598f * scale, subPaint)
+                canvas.drawText("Company Ad Dekho • Coin Kamao", width / 2f, 598f * scale, subPaint)
             }
 
             else -> {
                 canvas.drawText("Abhi Download", width / 2f, 448f * scale, titlePaint)
                 canvas.drawText("Karo!", width / 2f, 502f * scale, Paint(titlePaint).apply { color = Color.parseColor("#FBBF24") })
-                canvas.drawText("Dost Login Kare • +50 Coin!", width / 2f, 562f * scale, subPaint)
+                canvas.drawText("Dost ko share karo, coin kamao", width / 2f, 562f * scale, subPaint)
             }
         }
 
@@ -704,9 +704,9 @@ object PromoMediaGenerator {
 
         val bullets = listOf(
             "• Gaane, Natak, Comedy Real Videos",
-            "• App Share Karne Pe +5 Coin",
-            "• Dost Video Dekhe To +50 Coin",
-            "• Link Se Dost Video Dekhe To +50 Coin!",
+            "• Company Ad Dekho Aur Coin Kamao",
+            "• Dost ko share karo, coin kamao",
+            "• Abhi App Download Karo!",
         )
         var y = 928f * scale
         val bulletPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

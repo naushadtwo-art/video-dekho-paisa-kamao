@@ -11,6 +11,7 @@ import com.example.model.WithdrawalStatus
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.UUID
 
 data class PendingOwnerCoinEvent(
@@ -56,15 +57,43 @@ class LocalRewardsStorage(context: Context) {
     fun loadLocalAdViews(): Int = prefs.getInt(KEY_LOCAL_AD_VIEWS, 0)
 
     fun saveAdminPin(pin: String) {
-        prefs.edit().putString(KEY_ADMIN_PIN_HASH, sha256(pin)).apply()
+        saveAdminPassword(pin)
     }
 
-    fun hasAdminPin(): Boolean = !prefs.getString(KEY_ADMIN_PIN_HASH, null).isNullOrBlank()
+    fun hasAdminPin(): Boolean = hasAdminPassword()
 
-    fun verifyAdminPin(pin: String): Boolean {
+    fun verifyAdminPin(pin: String): Boolean = verifyAdminPassword(pin)
+
+    fun saveAdminPassword(password: String) {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }.toHexString()
+        val digest = sha256("$salt:$password")
+        prefs.edit().putString(KEY_ADMIN_PIN_HASH, "$salt:$digest").apply()
+    }
+
+    fun hasAdminPassword(): Boolean = !prefs.getString(KEY_ADMIN_PIN_HASH, null).isNullOrBlank()
+
+    fun verifyAdminPassword(password: String): Boolean {
         val stored = prefs.getString(KEY_ADMIN_PIN_HASH, null) ?: return false
-        return stored == sha256(pin)
+        return if (stored.contains(':')) {
+            val parts = stored.split(':', limit = 2)
+            if (parts.size != 2) return false
+            val candidate = sha256("${parts[0]}:$password")
+            MessageDigest.isEqual(parts[1].toByteArray(), candidate.toByteArray())
+        } else {
+            // Backward compatibility with legacy unsalted SHA-256 PIN hash
+            val candidate = sha256(password)
+            MessageDigest.isEqual(stored.toByteArray(), candidate.toByteArray())
+        }
     }
+
+    fun changeAdminPassword(currentPassword: String, newPassword: String): Boolean {
+        if (!verifyAdminPassword(currentPassword)) return false
+        if (newPassword.trim().length < 4) return false
+        saveAdminPassword(newPassword)
+        return true
+    }
+
+    private fun ByteArray.toHexString(): String = joinToString("") { "%02x".format(it) }
 
     fun savePayoutSettings(settings: AdminPayoutSettings) {
         prefs.edit()

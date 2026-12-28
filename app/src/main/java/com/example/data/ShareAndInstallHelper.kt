@@ -224,6 +224,157 @@ object ShareAndInstallHelper {
         return openWhatsAppChat(context, OWNER_CONTACT_NUMBER, message)
     }
 
+    fun buildBrandAdsTrailerInquiryMessage(
+        name: String,
+        mobileNumber: String,
+        companyName: String,
+        adType: String,
+        messageText: String,
+        utrNumber: String = "",
+    ): String = buildString {
+        append("Brand Ads & Trailers Inquiry - Video Dekho Paisa Kamao\n")
+        append("Naam: ${name.trim()}\n")
+        append("Mobile Number: ${mobileNumber.trim()}\n")
+        append("Company ka Naam: ${companyName.trim()}\n")
+        append("Ad / Trailer / Video: ${adType.trim()}\n")
+        if (messageText.trim().isNotEmpty()) {
+            append("Message: ${messageText.trim()}\n")
+        }
+        if (utrNumber.trim().isNotEmpty()) {
+            append("UTR Number: ${utrNumber.trim().uppercase()}")
+        }
+    }.trimEnd()
+
+    fun sendBrandAdsTrailerInquiryWhatsApp(
+        context: Context,
+        name: String,
+        mobileNumber: String,
+        companyName: String,
+        adType: String,
+        messageText: String,
+        utrNumber: String = "",
+    ): Boolean {
+        val message = buildBrandAdsTrailerInquiryMessage(
+            name = name,
+            mobileNumber = mobileNumber,
+            companyName = companyName,
+            adType = adType,
+            messageText = messageText,
+            utrNumber = utrNumber,
+        )
+        return openWhatsAppChat(context, OWNER_CONTACT_NUMBER, message)
+    }
+
+    /**
+     * Step 2 (NO payment / NO UPI / NO UTR): Builds review request message sent to Owner.
+     */
+    fun buildAdReviewRequestMessage(
+        sourceLabel: String,
+        name: String,
+        mobileNumber: String,
+        companyName: String,
+        adType: String,
+        messageText: String,
+        mediaSummary: String = "",
+    ): String = buildString {
+        append("$sourceLabel - Content Review Request\n")
+        append("Naam: ${name.trim()}\n")
+        append("Mobile Number: ${mobileNumber.trim()}\n")
+        append("Company ka Naam: ${companyName.trim()}\n")
+        append("Ad / Trailer / Video: ${adType.trim()}\n")
+        if (messageText.trim().isNotEmpty()) {
+            append("Message: ${messageText.trim()}\n")
+        }
+        if (mediaSummary.trim().isNotEmpty()) {
+            append("Media: ${mediaSummary.trim()}\n")
+        }
+        append("Status: Pehle check karein — approval ke baad hi payment karunga.")
+    }.trimEnd()
+
+    fun sendAdReviewRequestWhatsApp(
+        context: Context,
+        sourceLabel: String,
+        name: String,
+        mobileNumber: String,
+        companyName: String,
+        adType: String,
+        messageText: String,
+        mediaUri: Uri? = null,
+        isVideo: Boolean = false,
+        mediaSummary: String = "",
+    ): Boolean {
+        val message = buildAdReviewRequestMessage(
+            sourceLabel = sourceLabel,
+            name = name,
+            mobileNumber = mobileNumber,
+            companyName = companyName,
+            adType = adType,
+            messageText = messageText,
+            mediaSummary = mediaSummary,
+        )
+        if (mediaUri == null) {
+            return openWhatsAppChat(context, OWNER_CONTACT_NUMBER, message)
+        }
+        val mimeType = if (isVideo) "video/*" else "image/*"
+        val cleanDigits = OWNER_CONTACT_NUMBER.filter { it.isDigit() }.takeLast(10)
+        val whatsappMediaIntent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, mediaUri)
+            putExtra(Intent.EXTRA_TEXT, message)
+            putExtra("jid", "91$cleanDigits@s.whatsapp.net")
+            clipData = ClipData.newRawUri("ad_review_media", mediaUri)
+            setPackage("com.whatsapp")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(whatsappMediaIntent)
+            true
+        } catch (_: Exception) {
+            openWhatsAppChat(context, OWNER_CONTACT_NUMBER, message)
+        }
+    }
+
+    /**
+     * Step 5 (ONLY after Owner approved content): Sends plan + UTR to Owner for final approval.
+     */
+    fun buildAdPaymentUtrMessage(
+        name: String,
+        mobileNumber: String,
+        companyName: String,
+        adType: String,
+        planLabel: String,
+        utrNumber: String,
+    ): String = buildString {
+        append("Ad Payment & UTR Verification - Video Dekho Paisa Kamao\n")
+        if (name.trim().isNotEmpty()) append("Naam: ${name.trim()}\n")
+        append("Mobile Number: ${mobileNumber.trim()}\n")
+        append("Company ka Naam: ${companyName.trim()}\n")
+        if (adType.trim().isNotEmpty()) append("Ad / Trailer / Video: ${adType.trim()}\n")
+        append("Plan: ${planLabel.trim()}\n")
+        append("UTR Number: ${utrNumber.trim().uppercase()}\n")
+        append("Status: Payment check karke final approval dein.")
+    }.trimEnd()
+
+    fun sendAdPaymentUtrWhatsApp(
+        context: Context,
+        name: String,
+        mobileNumber: String,
+        companyName: String,
+        adType: String,
+        planLabel: String,
+        utrNumber: String,
+    ): Boolean {
+        val message = buildAdPaymentUtrMessage(
+            name = name,
+            mobileNumber = mobileNumber,
+            companyName = companyName,
+            adType = adType,
+            planLabel = planLabel,
+            utrNumber = utrNumber,
+        )
+        return openWhatsAppChat(context, OWNER_CONTACT_NUMBER, message)
+    }
+
     /**
      * Opens the Android phone dialer prefilled with the owner's number.
      * Uses ACTION_DIAL so zero dangerous CALL_PHONE permission is needed.
@@ -669,13 +820,13 @@ object ShareAndInstallHelper {
         val refRect = RectF(46f * scale, refBoxTop, width - 46f * scale, refBoxTop + 98f * scale)
         canvas.drawRoundRect(refRect, 18f * scale, 18f * scale, goldPaint)
         canvas.drawText(
-            "DOST KO BHEJO - 50 Coin Pao!",
+            "DOST KO SHARE KARO!",
             width / 2f,
             refBoxTop + 40f * scale,
             Paint(numPaint).apply { textSize = 18f * scale },
         )
         canvas.drawText(
-            "Dost link se app install karke login kare to 50 Coin!",
+            "Dost ko share karo, coin kamao",
             width / 2f,
             refBoxTop + 70f * scale,
             Paint(numPaint).apply {

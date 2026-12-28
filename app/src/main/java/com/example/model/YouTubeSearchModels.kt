@@ -36,12 +36,9 @@ sealed class YouTubeSearchUiState {
  */
 object YouTubeWatchCoinPolicy {
     const val SECONDS_PER_COIN = 10
-    const val COINS_PER_STEP = 1
+    const val COINS_PER_STEP = 0
 
-    fun coinsEarnedForSeconds(watchedSeconds: Int): Int {
-        if (watchedSeconds < SECONDS_PER_COIN) return 0
-        return (watchedSeconds / SECONDS_PER_COIN) * COINS_PER_STEP
-    }
+    fun coinsEarnedForSeconds(watchedSeconds: Int): Int = 0
 
     fun formatDuration(totalSeconds: Int): String {
         val safe = totalSeconds.coerceAtLeast(0)

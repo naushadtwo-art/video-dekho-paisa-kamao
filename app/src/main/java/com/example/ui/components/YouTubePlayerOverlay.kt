@@ -158,18 +158,12 @@ fun YouTubePlayerOverlay(
         }
     }
 
-    // Track ONLY real active playback seconds while YouTube IFrame reports PLAYING (state == 1).
+    // Track active playback seconds while YouTube IFrame reports PLAYING (state == 1) for view stats only.
     LaunchedEffect(video.videoId, isPlaying, hasEmbedError) {
         if (!isPlaying || hasEmbedError) return@LaunchedEffect
         while (true) {
             delay(1_000L)
             watchedSeconds += 1
-            val totalEarned = YouTubeWatchCoinPolicy.coinsEarnedForSeconds(watchedSeconds)
-            val delta = totalEarned - creditedCoins
-            if (delta > 0) {
-                creditedCoins = totalEarned
-                latestOnAwardStep(latestVideo, delta)
-            }
         }
     }
 
@@ -432,78 +426,6 @@ fun YouTubePlayerOverlay(
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                             color = Color(0xFFD1D5DB),
                         )
-
-                        // Coin-only watch-time reward card (NO rupee text)
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("yt_player_coin_card"),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF0D2818)),
-                            border = BorderStroke(1.5.dp, Color(0xFF25D366)),
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.yt_search_coin_rate),
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = Color(0xFF86EFAC),
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isPlaying) Icons.Rounded.PlayCircle else Icons.Rounded.PauseCircle,
-                                            contentDescription = null,
-                                            tint = if (isPlaying) Color(0xFF25D366) else GoldHighlight,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Text(
-                                            text = if (isPlaying) {
-                                                stringResource(R.string.yt_player_playing_hint)
-                                            } else {
-                                                stringResource(R.string.yt_player_paused_hint)
-                                            },
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = Color.White,
-                                        )
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = "Dekha: ${YouTubeWatchCoinPolicy.formatDuration(watchedSeconds)}",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = Color(0xFFE5E7EB),
-                                        modifier = Modifier.testTag("yt_player_watched_time"),
-                                    )
-                                    Text(
-                                        text = "Mile Coin: +$creditedCoins",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = GoldHighlight,
-                                        modifier = Modifier.testTag("yt_player_earned_coins"),
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
 

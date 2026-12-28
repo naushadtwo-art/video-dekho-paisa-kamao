@@ -128,15 +128,25 @@ data class VideoSubmissionItem(
 data class AdSubmissionItem(
     val id: String = "",
     val submitterUid: String = "",
+    val submitterName: String = "",
     val companyName: String = "",
     val contactNumber: String = "",
-    val planLabel: String = "7 Din - ₹1999",
+    val adType: String = "",
+    val messageText: String = "",
+    val planLabel: String = "Review Pending",
     val tagline: String = "",
     val utrNumber: String = "",
     val mediaSummary: String = "",
-    val status: String = SubmissionStatus.PENDING,
+    val status: String = SubmissionStatus.PENDING_REVIEW,
     val dateTimeText: String = "",
+    val paymentSubmittedAtText: String = "",
 )
+
+fun extractAdDurationDays(planLabel: String): Int = when {
+    planLabel.contains("30 Din", ignoreCase = true) || planLabel.contains("30 day", ignoreCase = true) -> 30
+    planLabel.contains("7 Din", ignoreCase = true) || planLabel.contains("7 day", ignoreCase = true) -> 7
+    else -> 1
+}
 
 fun extractAdDaysLabel(planLabel: String): String = when {
     planLabel.contains("30 Din", ignoreCase = true) -> "30 Din"
@@ -153,6 +163,15 @@ fun extractAdPriceLabel(planLabel: String): String = when {
     else -> planLabel.substringAfter("-", "").trim().ifBlank { "₹499" }
 }
 
+fun computeAdExpiryEpochMs(durationDays: Int, startEpochMs: Long = System.currentTimeMillis()): Long {
+    val safeDays = when (durationDays) {
+        30 -> 30
+        7 -> 7
+        else -> 1
+    }
+    return startEpochMs + safeDays.toLong() * 24L * 60L * 60L * 1000L
+}
+
 data class ManagedUserRecord(
     val userId: String = "",
     val userCoins: Long = 0L,
@@ -164,10 +183,33 @@ data class ManagedUserRecord(
 )
 
 object SubmissionStatus {
+    const val PENDING_REVIEW = "PENDING_REVIEW"
     const val PENDING = "PENDING"
+    const val AWAITING_PAYMENT = "AWAITING_PAYMENT"
+    const val PAYMENT_SUBMITTED = "PAYMENT_SUBMITTED"
     const val APPROVED = "APPROVED"
     const val REJECTED = "REJECTED"
     const val BLOCKED_FAKE_UTR = "BLOCKED_FAKE_UTR"
+}
+
+object AdPlacement {
+    const val ALL = "ALL"
+    const val HOME_SHORTS = "HOME_SHORTS"
+    const val FEED_INLINE = "FEED_INLINE"
+    const val AUTO_POPUP = "AUTO_POPUP"
+
+    val allOptions: List<Pair<String, String>> = listOf(
+        ALL to "Har Jagah",
+        HOME_SHORTS to "Home Shorts",
+        FEED_INLINE to "Video Feed",
+        AUTO_POPUP to "Popup Ad",
+    )
+
+    fun labelFor(code: String): String =
+        allOptions.firstOrNull { it.first == code }?.second ?: "Har Jagah"
+
+    fun normalize(code: String): String =
+        if (allOptions.any { it.first == code }) code else ALL
 }
 
 /**
@@ -268,12 +310,41 @@ data class RealCompanyAd(
     val companyName: String = "",
     val tagline: String = "",
     val contactOrUrl: String = "",
-    val planLabel: String = "1 Din ka Ad - ₹499",
+    val mediaUrl: String = "",
+    val planLabel: String = "1 Din - ₹499",
+    val placement: String = AdPlacement.ALL,
+    val durationDays: Int = 1,
+    val expiresAtEpochMs: Long = 0L,
     val durationSec: Int = 30,
     val rewardCoinsPerView: Int = RewardsUiState.AD_WATCH_REWARD_COINS,
     val adminRevenuePerView: Int = RewardsUiState.GROSS_RUPEES_PER_AD_VIEW,
     val active: Boolean = true,
-)
+) {
+    fun isExpiredAt(nowMs: Long = System.currentTimeMillis()): Boolean =
+        expiresAtEpochMs > 0L && nowMs >= expiresAtEpochMs
+
+    fun isLiveAt(nowMs: Long = System.currentTimeMillis()): Boolean =
+        active && !isExpiredAt(nowMs)
+
+    fun matchesPlacement(targetPlacement: String): Boolean {
+        val normalized = AdPlacement.normalize(placement)
+        return normalized == AdPlacement.ALL || normalized == targetPlacement
+    }
+
+    fun remainingDurationLabel(nowMs: Long = System.currentTimeMillis()): String {
+        if (expiresAtEpochMs <= 0L) return "$durationDays Din"
+        val remainingMs = expiresAtEpochMs - nowMs
+        if (remainingMs <= 0L) return "Samay Poora — Auto Band"
+        val totalHours = (remainingMs + 3_599_999L) / 3_600_000L
+        return if (totalHours >= 24L) {
+            val days = totalHours / 24L
+            val hrs = totalHours % 24L
+            if (hrs > 0L) "$days din $hrs ghante baaki" else "$days din baaki"
+        } else {
+            "$totalHours ghante baaki"
+        }
+    }
+}
 
 data class RewardTask(
     val id: String,
@@ -382,7 +453,11 @@ data class AdminState(
     val pendingVideosCount: Int
         get() = pendingVideoSubmissions.count { it.status == SubmissionStatus.PENDING }
     val pendingAdsCount: Int
-        get() = pendingAdSubmissions.count { it.status == SubmissionStatus.PENDING }
+        get() = pendingAdSubmissions.count {
+            it.status == SubmissionStatus.PENDING_REVIEW ||
+                it.status == SubmissionStatus.PENDING ||
+                it.status == SubmissionStatus.PAYMENT_SUBMITTED
+        }
 }
 
 data class RewardsUiState(
@@ -464,7 +539,17 @@ data class RewardsUiState(
     val coinsBlockedBySecurity: Boolean get() = false
     val isInVideoCooldown: Boolean get() = false
     val isInRewardedCooldown: Boolean get() = rewardedCooldownRemainingSec > 0L
-    val activeCompanyAd: RealCompanyAd? get() = companyAds.firstOrNull { it.active }
+    val activeCompanyAd: RealCompanyAd?
+        get() = activePopupAd()
+
+    fun activePopupAd(nowMs: Long = System.currentTimeMillis()): RealCompanyAd? =
+        companyAds.firstOrNull { it.isLiveAt(nowMs) && it.matchesPlacement(AdPlacement.AUTO_POPUP) }
+
+    fun activeInlineAd(nowMs: Long = System.currentTimeMillis()): RealCompanyAd? =
+        companyAds.firstOrNull { it.isLiveAt(nowMs) && it.matchesPlacement(AdPlacement.FEED_INLINE) }
+
+    fun activeShortsAds(nowMs: Long = System.currentTimeMillis()): List<RealCompanyAd> =
+        companyAds.filter { it.isLiveAt(nowMs) && it.matchesPlacement(AdPlacement.HOME_SHORTS) }
 
     val adEarnedCoins: Int
         get() = transactions.filter { it.type == TransactionType.AD }.sumOf { it.amountCoins }
@@ -491,10 +576,10 @@ data class RewardsUiState(
         const val REWARDED_AD_COOLDOWN_MS = 30_000L
         const val REWARDED_AD_BUTTON_LABEL = "Unlimited Ad Dekho, Har Ad Par 20 Coin Lo"
         const val REWARDED_AD_UNAVAILABLE_MESSAGE = "Ad abhi nahi aaya, thodi der baad try karo"
-        const val VIDEO_WATCH_REWARD_COINS = 30
+        const val VIDEO_WATCH_REWARD_COINS = 0
         const val ADMOB_ESTIMATED_OWNER_RUPEES_PER_AD = 7
         const val SHARE_REWARD_COINS = 0
-        const val REFERRAL_VIDEO_REWARD_COINS = 50
+        const val REFERRAL_VIDEO_REWARD_COINS = 0
     }
 }
 
@@ -509,18 +594,9 @@ private fun defaultRealTasks(): List<RewardTask> = listOf(
         targetTab = MainTab.HOME,
     ),
     RewardTask(
-        id = "task_watch_real_video",
-        title = "Video Dekho (+30 Coins)",
-        description = "Har Video poora dekhne par aapko +30 Coin milta hai",
-        rewardCoins = RewardsUiState.VIDEO_WATCH_REWARD_COINS,
-        currentProgress = 0,
-        targetProgress = 1,
-        targetTab = MainTab.VIDEOS,
-    ),
-    RewardTask(
         id = "task_goal_1000",
         title = "1000 Coin Milestone",
-        description = "Ad aur Video dekh kar 1000 Coin poore karo",
+        description = "Company Ad dekh kar 1000 Coin poore karo",
         rewardCoins = 0,
         currentProgress = 0,
         targetProgress = 1000,
