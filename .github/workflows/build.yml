@@ -30,9 +30,26 @@ jobs:
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
           fi
           if [ -f app/google-services.json ]; then
-            python3 -m json.tool app/google-services.json > /dev/null
+            python3 - <<'PY'
+          import json, sys
+          with open("app/google-services.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          project_id = data.get("project_info", {}).get("project_id", "").strip()
+          clients = data.get("client", [])
+          pkg_ok = any(
+              c.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              == "com.aistudio.videodekhopaisakamao.kxmpqr"
+              and any(k.get("current_key", "").strip() for k in c.get("api_key", []))
+              for c in clients
+          )
+          if not project_id or not pkg_ok:
+              print("::error::app/google-services.json invalid: missing project_id, matching package_name, or api_key.")
+              sys.exit(1)
+          print(f"Verified Firebase config for project_id={project_id}")
+          PY
           else
-            echo "::warning::app/google-services.json not found in repo; building APK without Firebase config (upload app/google-services.json to GitHub for Firebase Auth/Firestore)."
+            echo "::error::app/google-services.json not found! Add app/google-services.json or set GOOGLE_SERVICES_JSON GitHub secret."
+            exit 1
           fi
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then

@@ -551,9 +551,10 @@ class RewardsViewModel(
                             isAuthReady = false,
                             isServerSyncInProgress = false,
                             serverSyncStatus = "Server Sync Error",
-                            serverSyncError = fsErr?.localizedMessage
-                                ?: error.localizedMessage
-                                ?: "Server se wallet profile sync nahi ho paya.",
+                            serverSyncError = repo.formatServerSyncError(
+                                error = error,
+                                documentPath = "users/${safeCurrentUser()?.uid.orEmpty()}",
+                            ),
                         )
                     }
                 }

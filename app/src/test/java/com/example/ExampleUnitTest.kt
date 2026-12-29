@@ -307,7 +307,17 @@ class ExampleUnitTest {
 
   @Test
   fun appVersionMetadata_matchesDateBuildSchemeAndIncreasedCode() {
-    assertEquals("29-12-2026 / Build 1", BuildConfig.VERSION_NAME)
-    assertTrue(BuildConfig.VERSION_CODE >= 4)
+    assertEquals("29-12-2026 / Build 2", BuildConfig.VERSION_NAME)
+    assertTrue(BuildConfig.VERSION_CODE >= 5)
+  }
+
+  @Test
+  fun serverBaseUrl_isHttpsAndNotLocalhostOrEmpty() {
+    val url = com.example.data.YouTubeApiConfig.SEARCH_PROXY_URL.trim()
+    assertTrue(url.startsWith("https://"))
+    assertFalse(url.contains("localhost", ignoreCase = true))
+    assertFalse(url.contains("127.0.0.1"))
+    assertFalse(url.contains("10.0.2.2"))
+    assertTrue(com.example.data.YouTubeApiConfig.isProxyConfigured(url))
   }
 }

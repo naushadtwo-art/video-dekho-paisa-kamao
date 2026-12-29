@@ -40,8 +40,10 @@ import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.ServerTimestamp
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
@@ -231,16 +233,24 @@ sealed interface DeviceBindResult {
 
 class ServerRewardsRepository(
     private val db: FirebaseFirestore,
+    private val databaseId: String = "(default)",
 ) {
     constructor(context: Context) : this(
-        context.applicationContext.getString(R.string.firestore_database_id).trim().let { dbId ->
+        db = context.applicationContext.getString(R.string.firestore_database_id).trim().let { dbId ->
             if (dbId.isBlank() || dbId == "(default)") {
                 FirebaseFirestore.getInstance()
             } else {
                 FirebaseFirestore.getInstance(dbId)
             }
         },
+        databaseId = context.applicationContext.getString(R.string.firestore_database_id).trim().ifBlank { "(default)" },
     )
+
+    val projectId: String
+        get() = runCatching { db.app.options.projectId.orEmpty() }.getOrDefault("").ifBlank { "unknown-project" }
+
+    fun firestoreEndpointUrl(documentPath: String): String =
+        "https://firestore.googleapis.com/v1/projects/$projectId/databases/$databaseId/documents/${documentPath.trimStart('/')}"
 
     private val auth get() = Firebase.auth
 
@@ -262,10 +272,16 @@ class ServerRewardsRepository(
         val uid = try {
             requireUserId()
         } catch (e: Exception) {
-            return DeviceBindResult.Error(e.message ?: "Google login zaroori hai.")
+            return DeviceBindResult.Error(
+                formatServerSyncError(e, "users/unauthenticated"),
+            )
         }
         val userPath = "users/$uid"
         return try {
+            // Ensure Firestore network channel is active and auth token is ready before server read.
+            runCatching { db.enableNetwork().await() }
+            runCatching { auth.currentUser?.getIdToken(false)?.await() }
+
             if (deviceHash.isNotBlank()) {
                 runCatching {
                     val lockRef = db.collection("deviceLocks").document(deviceHash)
@@ -283,7 +299,7 @@ class ServerRewardsRepository(
             }
 
             val userRef = db.collection("users").document(uid)
-            val userSnap = userRef.get().await()
+            val userSnap = fetchUserDocWithTransientRetry(userRef)
             val profile = if (!userSnap.exists()) {
                 val initPayload = mapOf(
                     "userId" to uid,
@@ -306,28 +322,60 @@ class ServerRewardsRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, userPath)
-            DeviceBindResult.Error(formatServerSyncError(e))
+            DeviceBindResult.Error(formatServerSyncError(e, userPath))
         }
     }
 
-    private fun formatServerSyncError(error: Throwable): String {
+    private suspend fun fetchUserDocWithTransientRetry(
+        userRef: com.google.firebase.firestore.DocumentReference,
+    ): DocumentSnapshot {
+        return try {
+            userRef.get(Source.SERVER).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val fsErr = generateSequence<Throwable>(e) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            val isTransient = fsErr?.code == FirebaseFirestoreException.Code.UNAVAILABLE ||
+                fsErr?.code == FirebaseFirestoreException.Code.DEADLINE_EXCEEDED
+            if (!isTransient) throw e
+            delay(650L)
+            runCatching { db.enableNetwork().await() }
+            runCatching { auth.currentUser?.getIdToken(true)?.await() }
+            userRef.get(Source.SERVER).await()
+        }
+    }
+
+    fun formatServerSyncError(error: Throwable, documentPath: String = "users/unknown"): String {
         val fsErr = generateSequence(error) { it.cause }
             .filterIsInstance<FirebaseFirestoreException>()
             .firstOrNull()
-        return when (fsErr?.code) {
+        val codeName = fsErr?.code?.name ?: error.javaClass.simpleName
+        val rootCause = generateSequence(error) { it.cause }.lastOrNull()
+        val detail = listOfNotNull(
+            fsErr?.message?.trim()?.takeIf { it.isNotEmpty() },
+            error.localizedMessage?.trim()?.takeIf { it.isNotEmpty() },
+            rootCause?.message?.trim()?.takeIf { it.isNotEmpty() },
+        ).distinct().joinToString(" | ").ifBlank { error.toString() }
+        val url = firestoreEndpointUrl(documentPath)
+        val hint = when (fsErr?.code) {
             FirebaseFirestoreException.Code.PERMISSION_DENIED ->
-                "Server permission denied (PERMISSION_DENIED). Sahi Google account se login karein aur Firestore rules check karein."
+                "Permission denied — sahi Google account se login karein aur Firestore rules check karein."
             FirebaseFirestoreException.Code.UNAVAILABLE ->
-                "Server abhi uplabdh nahi hai (Network / Internet error). Internet check karke dobara koshish karein."
+                "Server se network/DNS/gRPC connection fail hua."
             FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
-                "Server se jawab aane me time out hua. Dobara koshish karein."
+                "Server se jawab aane me time out hua."
             FirebaseFirestoreException.Code.UNAUTHENTICATED ->
-                "Login session khatam ho gaya hai. Kripya dobara Google se login karein."
+                "Login session expire ho gaya — dobara Google se login karein."
+            FirebaseFirestoreException.Code.NOT_FOUND ->
+                "Firestore database ya document nahi mila (Firebase Console me Firestore database check karein)."
+            FirebaseFirestoreException.Code.FAILED_PRECONDITION ->
+                "Firestore service/index/config ready nahi hai."
             else ->
-                fsErr?.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: error.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: "Server se connect nahi ho paya. Internet check karke dobara koshish karein."
+                "Server se connect nahi ho paya."
         }
+        return "$hint\nCode: $codeName\nURL: $url\nDetail: $detail"
     }
 
     fun observeDeviceLockFraud(deviceHash: String): Flow<Boolean> = flow {
