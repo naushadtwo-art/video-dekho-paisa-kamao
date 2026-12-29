@@ -55,7 +55,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.BuildConfig
 import com.example.R
 import com.example.data.PromoMediaGenerator
 import com.example.data.SocialPlatform
@@ -229,31 +228,6 @@ fun HomeScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // 0. Clear APK Version Banner (har nayi build me Build number +1 badhta hai)
-            item(key = "home_version_banner") {
-                Surface(
-                    color = Color(0xFF1A1606),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.5.dp, GoldBright),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_version_badge"),
-                ) {
-                    Text(
-                        text = "Version ${BuildConfig.VERSION_NAME}",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 16.sp,
-                        ),
-                        color = GoldHighlight,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
-                }
-            }
-
             // 1. Unified YouTube-style Search Bar (Searches both Ads & Videos)
             item(key = "home_search_bar") {
                 YouTubeHomeSearchBar(
