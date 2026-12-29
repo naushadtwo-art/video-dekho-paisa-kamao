@@ -15,8 +15,11 @@
     <string name="auth_subtitle">Apne Google account se login karein aur seedha Home page par video search &amp; dekhna shuru karein.</string>
     <string name="auth_google_sign_in_cta">Google se login karo</string>
     <string name="auth_google_loading">Google se login ho raha hai…</string>
-    <string name="auth_google_note">Safe Google Login • Login ke baad seedha Video &amp; Ad khulega</string>
-    <string name="auth_skip_watch_videos">Abhi Nahi, Pehle Video Dekho</string>
+    <string name="auth_google_note">Safe Google / Email Login • Coin aur Wallet seedha server par sync honge</string>
+    <string name="server_sync_loading_title">Server Se Jud Raha Hai…</string>
+    <string name="server_sync_loading_subtitle">Aapka account, coin aur wallet server par verify aur sync ho raha hai.</string>
+    <string name="server_sync_error_title">Server Se Nahi Jud Paya</string>
+    <string name="server_sync_retry_cta">Dobara Koshish Karein</string>
     <string name="device_locked_title">Ek Phone = Sirf 1 Account</string>
     <string name="device_locked_message">1 Phone se 2 Account banaye — Dono Account Block ho gaye hain!</string>
     <string name="account_blocked_title">Account Block Ho Gaya</string>

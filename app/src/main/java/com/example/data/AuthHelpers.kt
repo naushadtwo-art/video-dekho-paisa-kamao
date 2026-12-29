@@ -168,8 +168,12 @@ fun onGoogleSignInClicked(
             val credential = credentialManager.getCredential(activity, request).credential
             if (credential is CustomCredential && credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val idToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(idToken, null)).await()
-                onAuthSuccess()
+                val authResult = Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(idToken, null)).await()
+                if (authResult.user == null || Firebase.auth.currentUser == null) {
+                    onAuthError("Google login server par verify nahi hua. Dobara koshish karein.")
+                } else {
+                    onAuthSuccess()
+                }
             } else {
                 onAuthError("Google account se login nahi ho paya. Dobara koshish karein.")
             }
@@ -180,7 +184,20 @@ fun onGoogleSignInClicked(
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Google login fail hua. Dobara koshish karein.")
+            val rawMsg = e.localizedMessage.orEmpty()
+            val friendlyMsg = when {
+                rawMsg.contains("network", ignoreCase = true) || rawMsg.contains("UNAVAILABLE", ignoreCase = true) ->
+                    "Internet ya server se connection nahi hua. Network check karke dobara login karein."
+                rawMsg.contains("10") || rawMsg.contains("DEVELOPER_ERROR", ignoreCase = true) ->
+                    "Google login config match nahi hui (SHA-1 / OAuth config). Sahi APK ya Firebase settings check karein."
+                rawMsg.contains("NoCredential", ignoreCase = true) ->
+                    "Is phone me koi Google account add nahi hai. Pehle phone me Google account add karein."
+                rawMsg.isNotBlank() ->
+                    "Google login fail hua: $rawMsg"
+                else ->
+                    "Google login fail hua. Dobara koshish karein."
+            }
+            onAuthError(friendlyMsg)
         }
     }
 }

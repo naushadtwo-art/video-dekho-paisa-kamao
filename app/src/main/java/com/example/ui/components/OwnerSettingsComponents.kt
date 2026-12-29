@@ -231,7 +231,7 @@ fun SettingsDialog(
                             )
                         }
                         Text(
-                            text = "v${BuildConfig.VERSION_NAME}",
+                            text = "Version ${BuildConfig.VERSION_NAME}",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = Color(0xFFD1D5DB),
                         )
@@ -489,7 +489,7 @@ fun OwnerControlPanelDialog(
                             color = Color(0xFFD1D5DB),
                         )
                         Text(
-                            text = "Current APK: v${BuildConfig.VERSION_NAME} (Code ${BuildConfig.VERSION_CODE}) • Min Limit: Code $minRequiredVersionCode",
+                            text = "Current APK: Version ${BuildConfig.VERSION_NAME} (Code ${BuildConfig.VERSION_CODE}) • Min Limit: Code $minRequiredVersionCode",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                             color = GoldHighlight,
                         )

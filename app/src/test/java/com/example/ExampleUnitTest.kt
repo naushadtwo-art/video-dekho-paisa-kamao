@@ -294,4 +294,20 @@ class ExampleUnitTest {
     assertTrue(payMsg.contains("Company ka Naam: Apex Studio"))
     assertTrue(payMsg.contains("Mobile Number: 9876500001"))
   }
+
+  @Test
+  fun strictServerAuthDefaults_disableSilentLocalFallback() {
+    val state = RewardsUiState()
+    assertFalse(state.isAuthReady)
+    assertFalse(state.isServerSyncInProgress)
+    assertNull(state.serverSyncError)
+    assertEquals("Login Required", state.serverSyncStatus)
+    assertEquals(0, state.userCoins)
+  }
+
+  @Test
+  fun appVersionMetadata_matchesDateBuildSchemeAndIncreasedCode() {
+    assertEquals("29-12-2026 / Build 1", BuildConfig.VERSION_NAME)
+    assertTrue(BuildConfig.VERSION_CODE >= 4)
+  }
 }

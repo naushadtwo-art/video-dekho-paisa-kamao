@@ -306,7 +306,27 @@ class ServerRewardsRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, userPath)
-            DeviceBindResult.Error(e.localizedMessage ?: "Server check fail hua")
+            DeviceBindResult.Error(formatServerSyncError(e))
+        }
+    }
+
+    private fun formatServerSyncError(error: Throwable): String {
+        val fsErr = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        return when (fsErr?.code) {
+            FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                "Server permission denied (PERMISSION_DENIED). Sahi Google account se login karein aur Firestore rules check karein."
+            FirebaseFirestoreException.Code.UNAVAILABLE ->
+                "Server abhi uplabdh nahi hai (Network / Internet error). Internet check karke dobara koshish karein."
+            FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
+                "Server se jawab aane me time out hua. Dobara koshish karein."
+            FirebaseFirestoreException.Code.UNAUTHENTICATED ->
+                "Login session khatam ho gaya hai. Kripya dobara Google se login karein."
+            else ->
+                fsErr?.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: error.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: "Server se connect nahi ho paya. Internet check karke dobara koshish karein."
         }
     }
 
@@ -422,6 +442,7 @@ class ServerRewardsRepository(
         currentCoins: Int,
         currentVideosWatched: Int,
         currentAdsWatched: Int,
+        txTypeOverride: String? = null,
     ): Result<Unit> {
         val path = "users/${auth.currentUser?.uid ?: "unauth"}/watchedVideos/$videoId"
         return try {
@@ -480,7 +501,7 @@ class ServerRewardsRepository(
                         },
                         "amountCoins" to coins.toLong(),
                         "amountRupees" to rupees.toLong(),
-                        "txType" to if (isAd) "AD" else "VIDEO",
+                        "txType" to (txTypeOverride ?: if (isAd) "AD" else "VIDEO"),
                         "createdAt" to FieldValue.serverTimestamp(),
                     ),
                 )

@@ -230,11 +230,11 @@ class RewardsViewModel(
         val loadedLocalAdViews = s.loadLocalAdViews()
         val loadedPayout = s.loadPayoutSettings()
         val loadedAdminWd = s.loadAdminWithdrawals(emptyList())
-        val loadedUserCoins = s.loadUserCoins(0)
-        val loadedUserUpi = s.loadUserUpi()
-        val loadedUserTx = s.loadUserTransactions()
-        val loadedUserWd = s.loadUserWithdrawals()
-        val loadedOwnerQueue = s.loadOwnerApprovalQueue().ifEmpty { loadedUserWd }
+        val loadedUserCoins = if (serverRepo == null) 0 else 0
+        val loadedUserUpi = ""
+        val loadedUserTx = emptyList<RewardTransaction>()
+        val loadedUserWd = emptyList<UserWithdrawalRecord>()
+        val loadedOwnerQueue = s.loadOwnerApprovalQueue()
         val now = System.currentTimeMillis()
         s.saveCooldownUntil(0L)
         val validCooldown = 0L
@@ -272,8 +272,8 @@ class RewardsViewModel(
             userUpiId = loadedUserUpi,
             userWithdrawals = loadedUserWd,
             transactions = loadedUserTx,
-            videosWatchedCount = loadedLocalVideoViews,
-            adsWatchedCount = loadedLocalAdViews,
+            videosWatchedCount = 0,
+            adsWatchedCount = 0,
             rewardedAdsWatchedToday = loadedRewardedToday,
             rewardedCooldownUntilEpochMs = validRewardedCooldown,
             rewardedCooldownRemainingSec = rewardedRemSec,
@@ -351,9 +351,19 @@ class RewardsViewModel(
         _uiState.update { state ->
             state.copy(
                 isAuthReady = false,
+                isServerSyncInProgress = false,
+                serverSyncError = null,
+                serverSyncStatus = "Login Required",
                 deviceLockedToOtherAccount = false,
                 isAccountBlocked = false,
                 blockReason = "",
+                userCoins = 0,
+                userUpiId = "",
+                videosWatchedCount = 0,
+                adsWatchedCount = 0,
+                transactions = emptyList(),
+                userWithdrawals = emptyList(),
+                myAdSubmissions = emptyList(),
                 activeVideo = null,
                 pendingVideoAfterAd = null,
                 showAutoCompanyAd = false,
@@ -379,31 +389,77 @@ class RewardsViewModel(
         }
     }
 
-    /**
-     * Called after Verified Account Google Sign-In. Creates/syncs the user's ID
-     * on server and opens/keeps the user on the Home Screen cleanly.
-     */
-    fun onAuthenticatedSessionStarted() {
-        if (serverBound) return
-        val uid = safeCurrentUser()?.uid.orEmpty()
-        if (uid.isBlank()) return
-        serverBound = true
-        storage?.clearDualAccountBlock()
-        loadDefaultFeedIfNeeded()
+    fun retryServerSync() {
+        serverBound = false
+        _uiState.update {
+            it.copy(
+                isAuthReady = false,
+                isServerSyncInProgress = true,
+                serverSyncError = null,
+                serverSyncStatus = "Server Se Jud Raha Hai…",
+            )
+        }
+        onAuthenticatedSessionStarted(forceRetry = true)
+    }
 
-        val repo = serverRepo ?: run {
+    /**
+     * Called after Verified Account Google Sign-In. Strictly binds and syncs the user's
+     * profile, coins, and wallet from the server. Never silently falls back to local mode.
+     */
+    fun onAuthenticatedSessionStarted(forceRetry: Boolean = false) {
+        if (serverBound && !forceRetry) return
+        val uid = safeCurrentUser()?.uid.orEmpty()
+        if (uid.isBlank()) {
             _uiState.update {
                 it.copy(
-                    isAuthReady = true,
-                    deviceLockedToOtherAccount = false,
-                    isAccountBlocked = false,
-                    showAutoCompanyAd = false,
-                    serverSyncStatus = "Local Verified",
+                    isAuthReady = false,
+                    isServerSyncInProgress = false,
+                    serverSyncStatus = "Login Required",
+                    serverSyncError = "Google / Email account se login nahi hua hai. Kripya pehle login karein.",
                 )
             }
             return
         }
-        if (deviceHash.isBlank()) return
+        val repo = serverRepo ?: run {
+            serverBound = false
+            _uiState.update {
+                it.copy(
+                    isAuthReady = false,
+                    isServerSyncInProgress = false,
+                    deviceLockedToOtherAccount = false,
+                    isAccountBlocked = false,
+                    showAutoCompanyAd = false,
+                    serverSyncStatus = "Server Config Missing",
+                    serverSyncError = "Server configuration nahi mili (Firebase config missing). Sahi config ke sath app build karein.",
+                    toastMessage = "Server config missing hai — local mode band kar diya gaya hai.",
+                )
+            }
+            return
+        }
+        if (deviceHash.isBlank()) {
+            serverBound = false
+            _uiState.update {
+                it.copy(
+                    isAuthReady = false,
+                    isServerSyncInProgress = false,
+                    serverSyncStatus = "Device Error",
+                    serverSyncError = "Device ID verify nahi ho paya. App band karke dobara kholein.",
+                )
+            }
+            return
+        }
+
+        serverBound = true
+        storage?.clearDualAccountBlock()
+        loadDefaultFeedIfNeeded()
+        _uiState.update {
+            it.copy(
+                isAuthReady = false,
+                isServerSyncInProgress = true,
+                serverSyncError = null,
+                serverSyncStatus = "Server Se Jud Raha Hai…",
+            )
+        }
 
         serverStreamsJob?.cancel()
         serverStreamsJob = viewModelScope.launch {
@@ -412,6 +468,8 @@ class RewardsViewModel(
                     _uiState.update {
                         it.copy(
                             isAuthReady = true,
+                            isServerSyncInProgress = false,
+                            serverSyncError = null,
                             deviceLockedToOtherAccount = false,
                             isAccountBlocked = false,
                             blockReason = "",
@@ -424,6 +482,8 @@ class RewardsViewModel(
                     _uiState.update {
                         it.copy(
                             isAuthReady = true,
+                            isServerSyncInProgress = false,
+                            serverSyncError = null,
                             deviceLockedToOtherAccount = true,
                             isAccountBlocked = false,
                             blockReason = "",
@@ -438,28 +498,38 @@ class RewardsViewModel(
                     _uiState.update { state ->
                         state.copy(
                             isAuthReady = true,
+                            isServerSyncInProgress = false,
+                            serverSyncError = null,
                             deviceLockedToOtherAccount = false,
                             isAccountBlocked = profile.blocked,
                             blockReason = if (profile.blocked) profile.blockReason else "",
                             userCoins = profile.userCoins.toInt(),
                             videosWatchedCount = profile.videosWatchedCount.toInt(),
                             adsWatchedCount = profile.adsWatchedCount.toInt(),
-                            userUpiId = profile.userUpiId.ifBlank { state.userUpiId },
+                            userUpiId = profile.userUpiId,
                             showAutoCompanyAd = if (profile.blocked) false else state.showAutoCompanyAd,
                             serverSyncStatus = "Server Verified",
+                            tasks = state.tasks.map { task ->
+                                if (task.id == "task_goal_1000") {
+                                    task.copy(currentProgress = profile.userCoins.toInt().coerceAtMost(task.targetProgress))
+                                } else task
+                            },
                         )
                     }
                     observeServerStreams(repo, this)
                     grantPendingReferralRewardOnLogin(repo, profile.userCoins.toInt())
                 }
                 is DeviceBindResult.Error -> {
+                    serverBound = false
                     _uiState.update { state ->
                         state.copy(
-                            isAuthReady = true,
+                            isAuthReady = false,
+                            isServerSyncInProgress = false,
                             deviceLockedToOtherAccount = false,
                             isAccountBlocked = false,
-                            serverSyncStatus = "Offline Safe Mode",
-                            toastMessage = "Account sync local mode me chalu hai.",
+                            serverSyncStatus = "Server Sync Error",
+                            serverSyncError = result.message,
+                            toastMessage = "Server se nahi jud paya: ${result.message}",
                         )
                     }
                 }
@@ -475,6 +545,17 @@ class RewardsViewModel(
                         .filterIsInstance<FirebaseFirestoreException>()
                         .firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
+                    serverBound = false
+                    _uiState.update {
+                        it.copy(
+                            isAuthReady = false,
+                            isServerSyncInProgress = false,
+                            serverSyncStatus = "Server Sync Error",
+                            serverSyncError = fsErr?.localizedMessage
+                                ?: error.localizedMessage
+                                ?: "Server se wallet profile sync nahi ho paya.",
+                        )
+                    }
                 }
                 .collect { profile ->
                     if (profile == null) return@collect
@@ -485,7 +566,9 @@ class RewardsViewModel(
                             adsWatchedCount = profile.adsWatchedCount.toInt(),
                             isAccountBlocked = profile.blocked,
                             blockReason = if (profile.blocked) profile.blockReason else "",
-                            userUpiId = profile.userUpiId.ifBlank { state.userUpiId },
+                            userUpiId = profile.userUpiId,
+                            serverSyncError = null,
+                            serverSyncStatus = "Server Verified",
                             tasks = state.tasks.map { task ->
                                 if (task.id == "task_goal_1000") {
                                     task.copy(currentProgress = profile.userCoins.toInt().coerceAtMost(task.targetProgress))
@@ -506,11 +589,9 @@ class RewardsViewModel(
                 }
                 .collect { watchedIds ->
                     _uiState.update { state ->
-                        val mergedWatched = state.watchedVideoIds + watchedIds
-                        storage?.saveWatchedVideoIds(mergedWatched)
                         state.copy(
-                            watchedVideoIds = mergedWatched,
-                            videos = state.videos.map { it.copy(isWatched = mergedWatched.contains(it.id)) },
+                            watchedVideoIds = watchedIds,
+                            videos = state.videos.map { it.copy(isWatched = watchedIds.contains(it.id)) },
                         )
                     }
                 }
@@ -523,11 +604,12 @@ class RewardsViewModel(
                         .filterIsInstance<FirebaseFirestoreException>()
                         .firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
+                    _uiState.update {
+                        it.copy(toastMessage = "Wallet history server se load nahi hui: ${fsErr?.localizedMessage ?: error.localizedMessage ?: "Network error"}")
+                    }
                 }
                 .collect { txs ->
-                    if (txs.isNotEmpty()) {
-                        _uiState.update { it.copy(transactions = txs) }
-                    }
+                    _uiState.update { it.copy(transactions = txs) }
                 }
         }
 
@@ -538,12 +620,12 @@ class RewardsViewModel(
                         .filterIsInstance<FirebaseFirestoreException>()
                         .firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
+                    _uiState.update {
+                        it.copy(toastMessage = "Withdrawal list server se load nahi hui: ${fsErr?.localizedMessage ?: error.localizedMessage ?: "Network error"}")
+                    }
                 }
                 .collect { reqs ->
-                    if (reqs.isNotEmpty()) {
-                        storage?.saveUserWithdrawals(reqs)
-                        _uiState.update { it.copy(userWithdrawals = reqs) }
-                    }
+                    _uiState.update { it.copy(userWithdrawals = reqs) }
                 }
         }
 
@@ -739,7 +821,23 @@ class RewardsViewModel(
         val companyIncrementRupees = malik70Rupees
         val ownerRevenueAdded = malik70Rupees
 
-        if (ownerCoins > 0) {
+        val repo = serverRepo
+        val firebaseUser = safeCurrentUser()
+        if (awardCoins > 0 && (repo == null || firebaseUser == null)) {
+            _uiState.update { state ->
+                val nextVideo = state.pendingVideoAfterAd
+                state.copy(
+                    showAutoCompanyAd = false,
+                    autoAdCompletedOnce = true,
+                    pendingVideoAfterAd = null,
+                    activeVideo = nextVideo ?: state.activeVideo,
+                    toastMessage = "Server se login/connection nahi hai — coin add nahi hua.",
+                )
+            }
+            return
+        }
+
+        if (ownerCoins > 0 && repo != null && firebaseUser != null) {
             dispatchOwnerCoinSplit(
                 ownerCoins = ownerCoins,
                 userCoins = awardCoins,
@@ -747,101 +845,76 @@ class RewardsViewModel(
             )
         }
 
-        if (safeCurrentUser() != null) {
-            viewModelScope.launch {
-                serverRepo?.incrementPublicStats(addVideoView = false, addAdView = true)
-                if (awardCoins > 0) {
-                    val adIdKey = activeAd.id.ifBlank { "company" }
-                    serverRepo?.claimUniqueVideoReward(
-                        videoId = "ad_${adIdKey}_${System.currentTimeMillis() / 86_400_000L}",
-                        title = activeAd.companyName,
-                        coins = awardCoins,
-                        isAd = true,
-                        currentCoins = currentState.userCoins,
-                        currentVideosWatched = currentState.videosWatchedCount,
-                        currentAdsWatched = currentState.adsWatchedCount,
-                    )
-                }
+        val closeAdAndContinue: (String?) -> Unit = { msg ->
+            _uiState.update { state ->
+                val nextVideo = state.pendingVideoAfterAd
+                state.copy(
+                    showAutoCompanyAd = false,
+                    autoAdCompletedOnce = true,
+                    pendingVideoAfterAd = null,
+                    activeVideo = nextVideo ?: state.activeVideo,
+                    toastMessage = msg,
+                )
             }
         }
 
-        _uiState.update { state ->
-            val newAds = state.adminState.todayAdsWatched + 1
-            val newUserAds = state.adsWatchedCount + 1
-            val newCoins = state.userCoins + awardCoins
-            val newTodayCompany = state.adminState.todayCompanyAdEarningRupees + companyIncrementRupees
-            val newCompGross = state.adminState.companyAdGrossRupees + grossPerAdView
-            val newCompMalik70 = state.adminState.companyAdMalik70Rupees + malik70Rupees
-            val newCompCust30 = state.adminState.companyAdCustomer30Rupees + customer30Rupees
-            val newTodayEarn = state.adminState.todayEarningRupees + ownerRevenueAdded
-            val newTotalEarn = state.adminState.totalEarningRupees + ownerRevenueAdded
-            val newAvailable = state.adminState.availableBalanceRupees + ownerRevenueAdded
+        if (awardCoins <= 0 || repo == null || firebaseUser == null) {
+            closeAdAndContinue(sec.reason.ifBlank { "Ad view record ho gaya!" })
+            return
+        }
 
-            val tx = if (awardCoins > 0) {
-                val txRupees = awardCoins / RewardsUiState.COINS_PER_RUPEE
-                RewardTransaction(
-                    id = UUID.randomUUID().toString(),
-                    title = "Company Ad: ${activeAd.companyName}",
-                    subtitle = "+$awardCoins Coins • Company Ad bonus",
-                    amountRupees = txRupees,
-                    amountCoins = awardCoins,
-                    type = TransactionType.AD,
-                )
-            } else null
-            val updatedTxList = if (tx != null) listOf(tx) + state.transactions else state.transactions
-
-            storage?.saveAdminStats(
-                state.adminState.todayAppOpens,
-                newAds,
-                newTodayEarn,
-                newTotalEarn,
-                newAvailable,
+        closeAdAndContinue(null)
+        viewModelScope.launch {
+            repo.incrementPublicStats(addVideoView = false, addAdView = true)
+            val adIdKey = activeAd.id.ifBlank { "company" }
+            val result = repo.claimUniqueVideoReward(
+                videoId = "ad_${adIdKey}_${System.currentTimeMillis() / 86_400_000L}",
+                title = activeAd.companyName,
+                coins = awardCoins,
+                isAd = true,
+                currentCoins = currentState.userCoins,
+                currentVideosWatched = currentState.videosWatchedCount,
+                currentAdsWatched = currentState.adsWatchedCount,
             )
-            storage?.saveRevenueBreakdown(state.adminState.todayAdmobEarningRupees, newTodayCompany)
-            storage?.saveRevenue7030Breakdown(
-                companyAdGross = newCompGross,
-                companyAdMalik70 = newCompMalik70,
-                companyAdCustomer30 = newCompCust30,
-                videoGross = state.adminState.videoGrossRupees,
-                videoMalik70 = state.adminState.videoMalik70Rupees,
-                videoCustomer30 = state.adminState.videoCustomer30Rupees,
-            )
-            storage?.saveLocalViewCounts(state.videosWatchedCount, newUserAds)
-            storage?.saveUserWallet(newCoins, state.userUpiId)
-            storage?.saveUserTransactions(updatedTxList)
+            result.fold(
+                onSuccess = {
+                    _uiState.update { state ->
+                        val newAds = state.adminState.todayAdsWatched + 1
+                        val newTodayCompany = state.adminState.todayCompanyAdEarningRupees + companyIncrementRupees
+                        val newCompGross = state.adminState.companyAdGrossRupees + grossPerAdView
+                        val newCompMalik70 = state.adminState.companyAdMalik70Rupees + malik70Rupees
+                        val newCompCust30 = state.adminState.companyAdCustomer30Rupees + customer30Rupees
+                        val newTodayEarn = state.adminState.todayEarningRupees + ownerRevenueAdded
+                        val newTotalEarn = state.adminState.totalEarningRupees + ownerRevenueAdded
+                        val newAvailable = state.adminState.availableBalanceRupees + ownerRevenueAdded
 
-            val nextVideo = state.pendingVideoAfterAd
-
-            state.copy(
-                showAutoCompanyAd = false,
-                autoAdCompletedOnce = true,
-                pendingVideoAfterAd = null,
-                adsWatchedCount = newUserAds,
-                totalAppAdViews = state.totalAppAdViews + 1,
-                userCoins = newCoins,
-                activeVideo = nextVideo ?: state.activeVideo,
-                transactions = updatedTxList,
-                tasks = state.tasks.map { task ->
-                    when (task.id) {
-                        "task_watch_real_ad" -> task.copy(currentProgress = (task.currentProgress + 1).coerceAtMost(task.targetProgress))
-                        "task_goal_1000" -> task.copy(currentProgress = newCoins.coerceAtMost(task.targetProgress))
-                        else -> task
+                        state.copy(
+                            totalAppAdViews = state.totalAppAdViews + 1,
+                            tasks = state.tasks.map { task ->
+                                if (task.id == "task_watch_real_ad") {
+                                    task.copy(currentProgress = (task.currentProgress + 1).coerceAtMost(task.targetProgress))
+                                } else task
+                            },
+                            adminState = state.adminState.copy(
+                                todayAdsWatched = newAds,
+                                todayCompanyAdEarningRupees = newTodayCompany,
+                                companyAdGrossRupees = newCompGross,
+                                companyAdMalik70Rupees = newCompMalik70,
+                                companyAdCustomer30Rupees = newCompCust30,
+                                todayEarningRupees = newTodayEarn,
+                                totalEarningRupees = newTotalEarn,
+                                availableBalanceRupees = newAvailable,
+                            ),
+                            toastMessage = "Company Ad bonus server par save hua: +$awardCoins Coins!",
+                        )
                     }
                 },
-                adminState = state.adminState.copy(
-                    todayAdsWatched = newAds,
-                    todayCompanyAdEarningRupees = newTodayCompany,
-                    companyAdGrossRupees = newCompGross,
-                    companyAdMalik70Rupees = newCompMalik70,
-                    companyAdCustomer30Rupees = newCompCust30,
-                    todayEarningRupees = newTodayEarn,
-                    totalEarningRupees = newTotalEarn,
-                    availableBalanceRupees = newAvailable,
-                ),
-                toastMessage = when {
-                    sec.isSuspicious -> sec.reason
-                    awardCoins > 0 -> "Company Ad bonus mila: +$awardCoins Coins!"
-                    else -> "Ad view record ho gaya!"
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            toastMessage = "Coin server par save nahi hua: ${err.localizedMessage ?: "Server error"}",
+                        )
+                    }
                 },
             )
         }
@@ -944,6 +1017,27 @@ class RewardsViewModel(
             stateBefore.rewardedCooldownRemainingSec
         }
 
+        val repo = serverRepo
+        val firebaseUser = safeCurrentUser()
+        if (awardCoins <= 0) {
+            _uiState.update {
+                it.copy(
+                    isRewardedAdInProgress = false,
+                    toastMessage = sec.reason.ifBlank { "Account block hai — reward band hai." },
+                )
+            }
+            return
+        }
+        if (repo == null || firebaseUser == null) {
+            _uiState.update {
+                it.copy(
+                    isRewardedAdInProgress = false,
+                    toastMessage = "Server se login/connection nahi hai — coin add nahi hua.",
+                )
+            }
+            return
+        }
+
         if (earnedAny) {
             storage?.saveRewardedAdsWatchedToday(todayDate, newTodayCount)
             storage?.saveRewardedCooldownUntil(newCooldownUntil)
@@ -956,83 +1050,59 @@ class RewardsViewModel(
             )
         }
 
-        if (safeCurrentUser() != null) {
-            viewModelScope.launch {
-                serverRepo?.incrementPublicStats(addVideoView = false, addAdView = true)
-                if (awardCoins > 0) {
-                    serverRepo?.claimUniqueVideoReward(
-                        videoId = "rewarded_${todayDate}_${nowMs}_${UUID.randomUUID().toString().take(8)}",
-                        title = "Rewarded Ad Bonus",
-                        coins = awardCoins,
-                        isAd = true,
-                        currentCoins = stateBefore.userCoins,
-                        currentVideosWatched = stateBefore.videosWatchedCount,
-                        currentAdsWatched = stateBefore.adsWatchedCount,
-                    )
-                }
-            }
-        }
-
-        _uiState.update { state ->
-            val newAds = state.adminState.todayAdsWatched + if (awardCoins > 0) 1 else 0
-            val newUserAds = state.adsWatchedCount + if (awardCoins > 0) 1 else 0
-            val newCoins = state.userCoins + awardCoins
-            val newTodayAdmob = state.adminState.todayAdmobEarningRupees + if (awardCoins > 0) malik70Rupees else 0
-            val newTodayEarn = state.adminState.todayEarningRupees + if (awardCoins > 0) malik70Rupees else 0
-            val newTotalEarn = state.adminState.totalEarningRupees + if (awardCoins > 0) malik70Rupees else 0
-            val newAvailable = state.adminState.availableBalanceRupees + if (awardCoins > 0) malik70Rupees else 0
-
-            val tx = if (awardCoins > 0) {
-                RewardTransaction(
-                    id = UUID.randomUUID().toString(),
-                    title = "Rewarded Ad Bonus",
-                    subtitle = "Reward ad se $awardCoins coin mile",
-                    amountRupees = awardCoins / RewardsUiState.COINS_PER_RUPEE,
-                    amountCoins = awardCoins,
-                    type = TransactionType.AD,
-                )
-            } else null
-            val updatedTxList = if (tx != null) listOf(tx) + state.transactions else state.transactions
-
-            storage?.saveAdminStats(
-                state.adminState.todayAppOpens,
-                newAds,
-                newTodayEarn,
-                newTotalEarn,
-                newAvailable,
-            )
-            storage?.saveRevenueBreakdown(newTodayAdmob, state.adminState.todayCompanyAdEarningRupees)
-            storage?.saveLocalViewCounts(state.videosWatchedCount, newUserAds)
-            storage?.saveUserWallet(newCoins, state.userUpiId)
-            storage?.saveUserTransactions(updatedTxList)
-
-            state.copy(
+        _uiState.update {
+            it.copy(
                 isRewardedAdInProgress = false,
                 rewardedAdsWatchedToday = newTodayCount,
                 rewardedCooldownUntilEpochMs = newCooldownUntil,
                 rewardedCooldownRemainingSec = newCooldownRemSec,
-                adsWatchedCount = newUserAds,
-                totalAppAdViews = state.totalAppAdViews + if (awardCoins > 0) 1 else 0,
-                userCoins = newCoins,
-                transactions = updatedTxList,
-                tasks = state.tasks.map { task ->
-                    when (task.id) {
-                        "task_watch_real_ad" -> task.copy(currentProgress = (task.currentProgress + 1).coerceAtMost(task.targetProgress))
-                        "task_goal_1000" -> task.copy(currentProgress = newCoins.coerceAtMost(task.targetProgress))
-                        else -> task
+            )
+        }
+
+        viewModelScope.launch {
+            repo.incrementPublicStats(addVideoView = false, addAdView = true)
+            val result = repo.claimUniqueVideoReward(
+                videoId = "rewarded_${todayDate}_${nowMs}_${UUID.randomUUID().toString().take(8)}",
+                title = "Rewarded Ad Bonus",
+                coins = awardCoins,
+                isAd = true,
+                currentCoins = stateBefore.userCoins,
+                currentVideosWatched = stateBefore.videosWatchedCount,
+                currentAdsWatched = stateBefore.adsWatchedCount,
+            )
+            result.fold(
+                onSuccess = {
+                    _uiState.update { state ->
+                        val newAds = state.adminState.todayAdsWatched + 1
+                        val newTodayAdmob = state.adminState.todayAdmobEarningRupees + malik70Rupees
+                        val newTodayEarn = state.adminState.todayEarningRupees + malik70Rupees
+                        val newTotalEarn = state.adminState.totalEarningRupees + malik70Rupees
+                        val newAvailable = state.adminState.availableBalanceRupees + malik70Rupees
+
+                        state.copy(
+                            totalAppAdViews = state.totalAppAdViews + 1,
+                            tasks = state.tasks.map { task ->
+                                if (task.id == "task_watch_real_ad") {
+                                    task.copy(currentProgress = (task.currentProgress + 1).coerceAtMost(task.targetProgress))
+                                } else task
+                            },
+                            adminState = state.adminState.copy(
+                                todayAdsWatched = newAds,
+                                todayAdmobEarningRupees = newTodayAdmob,
+                                todayEarningRupees = newTodayEarn,
+                                totalEarningRupees = newTotalEarn,
+                                availableBalanceRupees = newAvailable,
+                            ),
+                            toastMessage = "Reward ad se $awardCoins coin server par save hue!",
+                        )
                     }
                 },
-                adminState = state.adminState.copy(
-                    todayAdsWatched = newAds,
-                    todayAdmobEarningRupees = newTodayAdmob,
-                    todayEarningRupees = newTodayEarn,
-                    totalEarningRupees = newTotalEarn,
-                    availableBalanceRupees = newAvailable,
-                ),
-                toastMessage = if (awardCoins > 0) {
-                    "Reward ad se $awardCoins coin mile!"
-                } else {
-                    sec.reason.ifBlank { "Account block hai — reward band hai." }
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            toastMessage = "Coin server par save nahi hua: ${err.localizedMessage ?: "Server error"}",
+                        )
+                    }
                 },
             )
         }
@@ -1461,34 +1531,46 @@ class RewardsViewModel(
 
     fun claimTaskReward(taskId: String) {
         refreshSecurityCheck()
-        _uiState.update { state ->
-            if (state.isAccountBlocked) return@update state
-            val task = state.tasks.firstOrNull { it.id == taskId } ?: return@update state
-            if (!task.isComplete || task.isClaimed || task.rewardCoins <= 0) return@update state
+        val state = _uiState.value
+        if (state.isAccountBlocked) return
+        val task = state.tasks.firstOrNull { it.id == taskId } ?: return
+        if (!task.isComplete || task.isClaimed || task.rewardCoins <= 0) return
 
-            val newCoins = state.userCoins + task.rewardCoins
-            val updatedTasks = state.tasks.map { item ->
-                when {
-                    item.id == taskId -> item.copy(isClaimed = true)
-                    item.id == "task_goal_1000" -> item.copy(currentProgress = newCoins.coerceAtMost(item.targetProgress))
-                    else -> item
-                }
+        val repo = serverRepo
+        if (repo == null || safeCurrentUser() == null) {
+            _uiState.update {
+                it.copy(toastMessage = "Server se login/connection nahi hai — task bonus add nahi hua.")
             }
-            val tx = RewardTransaction(
-                id = UUID.randomUUID().toString(),
+            return
+        }
+
+        viewModelScope.launch {
+            val result = repo.claimUniqueVideoReward(
+                videoId = "task_${task.id}",
                 title = task.title,
-                subtitle = "${task.rewardCoins} Coins • Task bonus",
-                amountRupees = task.rewardRupees,
-                amountCoins = task.rewardCoins,
-                type = TransactionType.TASK,
+                coins = task.rewardCoins,
+                isAd = false,
+                currentCoins = state.userCoins,
+                currentVideosWatched = state.videosWatchedCount,
+                currentAdsWatched = state.adsWatchedCount,
+                txTypeOverride = "TASK",
             )
-            storage?.saveUserWallet(newCoins, state.userUpiId)
-            storage?.saveUserTransactions(listOf(tx) + state.transactions)
-            state.copy(
-                userCoins = newCoins,
-                tasks = updatedTasks,
-                transactions = listOf(tx) + state.transactions,
-                toastMessage = "Mast! ${task.rewardCoins} Coins task bonus mil gaya!",
+            result.fold(
+                onSuccess = {
+                    _uiState.update { current ->
+                        current.copy(
+                            tasks = current.tasks.map { item ->
+                                if (item.id == taskId) item.copy(isClaimed = true) else item
+                            },
+                            toastMessage = "Mast! ${task.rewardCoins} Coins task bonus server par save hua!",
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(toastMessage = "Task bonus server par save nahi hua: ${err.localizedMessage ?: "Server error"}")
+                    }
+                },
             )
         }
     }
@@ -1563,120 +1645,63 @@ class RewardsViewModel(
         }
 
         val repo = serverRepo
-        if (repo != null && firebaseUser != null) {
-            viewModelScope.launch {
-                _uiState.update { it.copy(isSubmittingWithdrawal = true) }
-                val result = repo.submitUserUpiWithdrawal(
-                    upiId = cleanUpi,
-                    panNumber = cleanPan,
-                    panHolderName = cleanPanName,
-                    bankOrUpiHolderName = cleanBankName,
-                    coinsToSpend = coinsToRedeem,
-                    amountRupees = rupeesValue,
-                )
-                result.fold(
-                    onSuccess = { serverWd ->
-                        storage?.savePanOwner(panHash, actorId)
-                        _uiState.update { current ->
-                            val newCoins = (current.userCoins - coinsToRedeem).coerceAtLeast(0)
-                            val tx = RewardTransaction(
-                                id = UUID.randomUUID().toString(),
-                                title = "UPI Withdrawal Request (₹$rupeesValue)",
-                                subtitle = "${maskUpiId(cleanUpi)} • PAN $maskedPan • Owner approval baaki",
-                                amountRupees = rupeesValue,
-                                amountCoins = coinsToRedeem,
-                                type = TransactionType.WITHDRAWAL,
-                            )
-                            val updatedWd = (listOf(serverWd) + current.userWithdrawals).distinctBy { it.id }
-                            val updatedOwnerQueue = (listOf(serverWd) + current.adminState.pendingUserRequests).distinctBy { it.id }
-                            val updatedTxList = listOf(tx) + current.transactions
-                            storage?.saveUserWallet(newCoins, cleanUpi)
-                            storage?.saveUserTransactions(updatedTxList)
-                            storage?.saveUserWithdrawals(updatedWd)
-                            storage?.saveOwnerApprovalQueue(updatedOwnerQueue)
-
-                            current.copy(
-                                isSubmittingWithdrawal = false,
-                                userCoins = newCoins,
-                                userUpiId = cleanUpi,
-                                userWithdrawals = updatedWd,
-                                transactions = updatedTxList,
-                                tasks = current.tasks.map { task ->
-                                    if (task.id == "task_goal_1000") task.copy(currentProgress = newCoins.coerceAtMost(task.targetProgress))
-                                    else task
-                                },
-                                adminState = current.adminState.copy(pendingUserRequests = updatedOwnerQueue),
-                                toastMessage = "Withdrawal request Owner ke paas approval ke liye bhej di gayi! Owner approve karega tabhi Paid dikhega.",
-                            )
-                        }
-                    },
-                    onFailure = { err ->
-                        val msg = err.localizedMessage.orEmpty()
-                        val displayMsg = if (msg.contains(DUPLICATE_PAN_ERROR, ignoreCase = true) ||
-                            msg.contains("PERMISSION_DENIED", ignoreCase = true)
-                        ) {
-                            if (msg.contains(DUPLICATE_PAN_ERROR, ignoreCase = true)) {
-                                DUPLICATE_PAN_ERROR
-                            } else {
-                                "Request server par verify nahi hui ($DUPLICATE_PAN_ERROR ya server rules check karein)"
-                            }
-                        } else {
-                            msg.ifBlank { "Withdrawal request fail hui — dobara check karein." }
-                        }
-                        _uiState.update {
-                            it.copy(
-                                isSubmittingWithdrawal = false,
-                                toastMessage = displayMsg,
-                            )
-                        }
-                    },
+        if (repo == null || firebaseUser == null) {
+            _uiState.update {
+                it.copy(
+                    isSubmittingWithdrawal = false,
+                    toastMessage = "Server se login/connection nahi hai — bina server ke withdrawal request nahi bhej sakte.",
                 )
             }
             return
         }
 
-        storage?.savePanOwner(panHash, actorId)
-        _uiState.update { current ->
-            val newCoins = (current.userCoins - coinsToRedeem).coerceAtLeast(0)
-            val wd = UserWithdrawalRecord(
-                id = UUID.randomUUID().toString(),
-                userId = actorId,
-                coinsSpent = coinsToRedeem,
-                amountRupees = rupeesValue,
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmittingWithdrawal = true) }
+            val result = repo.submitUserUpiWithdrawal(
                 upiId = cleanUpi,
-                maskedPan = maskedPan,
+                panNumber = cleanPan,
                 panHolderName = cleanPanName,
-                bankAccountHolderName = cleanBankName,
-                dateTimeText = formattedNow(),
-                status = WithdrawalStatus.PENDING_OWNER_APPROVAL,
-            )
-            val tx = RewardTransaction(
-                id = UUID.randomUUID().toString(),
-                title = "UPI Withdrawal Request (₹$rupeesValue)",
-                subtitle = "${maskUpiId(cleanUpi)} • PAN $maskedPan • Owner approval baaki",
+                bankOrUpiHolderName = cleanBankName,
+                coinsToSpend = coinsToRedeem,
                 amountRupees = rupeesValue,
-                amountCoins = coinsToRedeem,
-                type = TransactionType.WITHDRAWAL,
             )
-            val updatedWd = listOf(wd) + current.userWithdrawals
-            val updatedOwnerQueue = listOf(wd) + current.adminState.pendingUserRequests
-            val updatedTxList = listOf(tx) + current.transactions
-            storage?.saveUserWallet(newCoins, cleanUpi)
-            storage?.saveUserTransactions(updatedTxList)
-            storage?.saveUserWithdrawals(updatedWd)
-            storage?.saveOwnerApprovalQueue(updatedOwnerQueue)
+            result.fold(
+                onSuccess = { serverWd ->
+                    storage?.savePanOwner(panHash, actorId)
+                    _uiState.update { current ->
+                        val updatedWd = (listOf(serverWd) + current.userWithdrawals).distinctBy { it.id }
+                        val updatedOwnerQueue = (listOf(serverWd) + current.adminState.pendingUserRequests).distinctBy { it.id }
+                        storage?.saveOwnerApprovalQueue(updatedOwnerQueue)
 
-            current.copy(
-                userCoins = newCoins,
-                userUpiId = cleanUpi,
-                userWithdrawals = updatedWd,
-                transactions = updatedTxList,
-                tasks = current.tasks.map { task ->
-                    if (task.id == "task_goal_1000") task.copy(currentProgress = newCoins.coerceAtMost(task.targetProgress))
-                    else task
+                        current.copy(
+                            isSubmittingWithdrawal = false,
+                            userUpiId = cleanUpi,
+                            userWithdrawals = updatedWd,
+                            adminState = current.adminState.copy(pendingUserRequests = updatedOwnerQueue),
+                            toastMessage = "Withdrawal request server par Owner ke paas approval ke liye bhej di gayi!",
+                        )
+                    }
                 },
-                adminState = current.adminState.copy(pendingUserRequests = updatedOwnerQueue),
-                toastMessage = "Withdrawal request Owner ke paas approval ke liye bhej di gayi! Owner approve karega tabhi Paid dikhega.",
+                onFailure = { err ->
+                    val msg = err.localizedMessage.orEmpty()
+                    val displayMsg = if (msg.contains(DUPLICATE_PAN_ERROR, ignoreCase = true) ||
+                        msg.contains("PERMISSION_DENIED", ignoreCase = true)
+                    ) {
+                        if (msg.contains(DUPLICATE_PAN_ERROR, ignoreCase = true)) {
+                            DUPLICATE_PAN_ERROR
+                        } else {
+                            "Request server par verify nahi hui ($DUPLICATE_PAN_ERROR ya server rules check karein)"
+                        }
+                    } else {
+                        msg.ifBlank { "Withdrawal request fail hui — dobara check karein." }
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isSubmittingWithdrawal = false,
+                            toastMessage = displayMsg,
+                        )
+                    }
+                },
             )
         }
     }

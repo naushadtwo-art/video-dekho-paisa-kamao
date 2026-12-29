@@ -99,6 +99,7 @@ import com.example.ui.components.VideoPlayerDialog
 import com.example.ui.screens.AccountBlockedScreen
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.AuthGateScreen
+import com.example.ui.screens.ServerSyncGateScreen
 import com.example.ui.screens.BrandPartnerScreen
 import com.example.ui.screens.CompanyAdScreen
 import com.example.ui.screens.DeviceLockedScreen
@@ -225,7 +226,6 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
 
     var currentUser by remember { mutableStateOf(safeCurrentUser(context)) }
     val isVerifiedOwner = currentUser?.email?.trim().equals(ServerRewardsRepository.ADMIN_EMAIL, ignoreCase = true)
-    var guestModeSkippedLogin by rememberSaveable { mutableStateOf(false) }
     var showLoginPromptForWithdrawal by remember { mutableStateOf(false) }
     var showOwnerAdminScreen by rememberSaveable { mutableStateOf(false) }
     var showCompanyAdPage by rememberSaveable { mutableStateOf(false) }
@@ -259,9 +259,7 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
             showOwnerControlDialog = false
         }
         if (currentUser != null) {
-            guestModeSkippedLogin = false
             showLoginPromptForWithdrawal = false
-            viewModel.onLoginCompletedOpenHome()
             viewModel.onAuthenticatedSessionStarted()
         } else {
             showOwnerAdminScreen = false
@@ -388,21 +386,30 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                         )
                     }
 
-                    // Google Sign-In Gate (with small "Abhi Nahi, Pehle Video Dekho" guest option)
-                    (currentUser == null && !guestModeSkippedLogin) || showLoginPromptForWithdrawal -> {
+                    // Mandatory Google / Email Login Gate (no guest skip allowed)
+                    currentUser == null || showLoginPromptForWithdrawal -> {
                         AuthGateScreen(
-                            allowDismiss = showLoginPromptForWithdrawal && guestModeSkippedLogin && currentUser == null,
+                            allowDismiss = false,
                             onAuthSuccess = {
                                 currentUser = safeCurrentUser(context)
-                                guestModeSkippedLogin = false
                                 showLoginPromptForWithdrawal = false
                                 viewModel.onLoginCompletedOpenHome()
+                                viewModel.onAuthenticatedSessionStarted()
                             },
-                            onDismiss = { showLoginPromptForWithdrawal = false },
-                            onSkipForNow = {
-                                guestModeSkippedLogin = true
-                                showLoginPromptForWithdrawal = false
-                                viewModel.onLoginCompletedOpenHome()
+                        )
+                    }
+
+                    // Strict Server Sync Gate: never silently fall back to local mode
+                    serverRepo == null || !uiState.isAuthReady || uiState.serverSyncError != null -> {
+                        ServerSyncGateScreen(
+                            isLoading = serverRepo != null && uiState.isServerSyncInProgress && uiState.serverSyncError == null,
+                            errorMessage = when {
+                                serverRepo == null -> "Server configuration nahi mili (Firebase config missing). Sahi config ke sath app build karein."
+                                else -> uiState.serverSyncError
+                            },
+                            onRetry = { viewModel.retryServerSync() },
+                            onSignOut = {
+                                signOutUser(credentialManager, scope) { currentUser = null }
                             },
                         )
                     }

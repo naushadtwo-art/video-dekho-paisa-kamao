@@ -24,9 +24,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhoneLocked
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -35,9 +36,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.attemptAutoSignIn
 import com.example.data.isFirebaseAppConfigured
@@ -67,13 +69,12 @@ import com.example.ui.theme.GoldHighlight
 
 /**
  * Clean high-contrast Black/White/Gold Google Sign-In screen.
- * Shows only the "Google se login karo" button and routes straight to Home on success.
+ * Strictly requires verified Google / Email login before entering the app (no guest bypass).
  */
 @Composable
 fun AuthGateScreen(
     onAuthSuccess: () -> Unit,
-    onDismiss: () -> Unit,
-    onSkipForNow: () -> Unit = {},
+    onDismiss: () -> Unit = {},
     allowDismiss: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -126,7 +127,7 @@ fun AuthGateScreen(
                 .widthIn(max = 440.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 24.dp),
+                .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 84.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
@@ -236,7 +237,7 @@ fun AuthGateScreen(
                         scope = scope,
                     )
                 },
-                enabled = !isLoading,
+                enabled = !isLoading && firebaseReady,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(58.dp)
@@ -294,17 +295,165 @@ fun AuthGateScreen(
                 color = Color(0xFFD1D5DB),
                 textAlign = TextAlign.Center,
             )
+        }
 
-            TextButton(
-                onClick = if (allowDismiss) onDismiss else onSkipForNow,
-                modifier = Modifier.testTag("auth_skip_watch_videos_button"),
+        // Har nayi build me BuildConfig.VERSION_NAME me Build number +1 badhta hai (app/build.gradle.kts).
+        Surface(
+            color = Color(0xFF1A1606),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.5.dp, GoldBright),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .testTag("auth_version_badge"),
+        ) {
+            Text(
+                text = "Version ${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 16.sp,
+                ),
+                color = GoldHighlight,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Strict server sync gate displayed after Google Sign-In while connecting to Firestore
+ * or whenever server verification/sync fails. Never silently falls back to local mode.
+ */
+@Composable
+fun ServerSyncGateScreen(
+    isLoading: Boolean,
+    errorMessage: String?,
+    onRetry: () -> Unit,
+    onSignOut: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(24.dp)
+            .testTag("server_sync_gate_screen"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Card(
+            modifier = Modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF141414)),
+            border = BorderStroke(
+                width = 2.dp,
+                color = if (errorMessage != null && !isLoading) Color(0xFFEF4444) else GoldBright,
+            ),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.auth_skip_watch_videos),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = GoldHighlight,
-                    textAlign = TextAlign.Center,
-                )
+                if (isLoading || errorMessage == null) {
+                    CircularProgressIndicator(
+                        color = GoldBright,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(44.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.server_sync_loading_title),
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = stringResource(R.string.server_sync_loading_subtitle),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFFE5E7EB),
+                        textAlign = TextAlign.Center,
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFF3F1212)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudOff,
+                            contentDescription = null,
+                            tint = Color(0xFFF87171),
+                            modifier = Modifier.size(34.dp),
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.server_sync_error_title),
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                    )
+                    Surface(
+                        color = Color(0xFF2B1212),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Color(0xFFF87171).copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("server_sync_error_message"),
+                    ) {
+                        Text(
+                            text = errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFFECACA),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                    Button(
+                        onClick = onRetry,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("retry_server_sync_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = GoldBright,
+                            contentColor = Color.Black,
+                        ),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.server_sync_retry_cta),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onSignOut,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("server_error_sign_out_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0xFF52525B)),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.sign_out_cta),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        )
+                    }
+                }
             }
         }
     }

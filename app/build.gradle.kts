@@ -16,8 +16,11 @@ android {
     applicationId = "com.aistudio.videodekhopaisakamao.kxmpqr"
     minSdk = 24
     targetSdk = 37
-    versionCode = 3
-    versionName = "1.0"
+    // NOTE: Har nayi build me Build number aur versionCode dono +1 badhana hai!
+    // Example: Build 1 (versionCode = 4) -> Build 2 (versionCode = 5) -> Build 3 (versionCode = 6)
+    // Isse Android purani APK ke upar nayi APK ko Update karta hai aur purani wali dobara install nahi hoti.
+    versionCode = 4
+    versionName = "29-12-2026 / Build 1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

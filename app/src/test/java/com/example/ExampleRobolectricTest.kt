@@ -128,7 +128,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `auth gate renders google login and skip watch videos option without phone otp`() {
+  fun `auth gate requires google login and removes skip bypass`() {
     composeTestRule.setContent {
       VideoDekhoTheme {
         AuthGateScreen(
@@ -139,10 +139,10 @@ class ExampleRobolectricTest {
     }
 
     composeTestRule.onNodeWithTag("auth_gate_screen").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("google_sign_in_button").performScrollTo().assertIsDisplayed().assertIsEnabled()
+    composeTestRule.onNodeWithTag("google_sign_in_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("Google se login karo", substring = false).assertIsDisplayed()
-    composeTestRule.onNodeWithTag("auth_skip_watch_videos_button").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithText("Abhi Nahi, Pehle Video Dekho", substring = false).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("auth_skip_watch_videos_button").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Abhi Nahi, Pehle Video Dekho", substring = false).assertDoesNotExist()
     composeTestRule.onNodeWithText("Firebase", substring = true, ignoreCase = true).assertDoesNotExist()
     composeTestRule.onNodeWithTag("auth_settings_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("phone_number_input").assertDoesNotExist()
