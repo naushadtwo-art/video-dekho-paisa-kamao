@@ -24,7 +24,7 @@ import java.io.FileOutputStream
 object ShareAndInstallHelper {
 
     const val APP_SHARE_BASE_URL =
-        "https://github.com/naushadtwo-art/video-dekho-paisa-kamao/releases/download/v1.0/app-debug.apk"
+        "https://naushadtwo-art.github.io/video-dekho-paisa-kamao/"
     const val OWNER_CONTACT_NUMBER = "8791502271"
     const val OWNER_EMAIL = "naushadtwo@gmail.com"
 

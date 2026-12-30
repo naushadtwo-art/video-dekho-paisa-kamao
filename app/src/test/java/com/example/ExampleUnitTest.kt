@@ -171,9 +171,9 @@ class ExampleUnitTest {
   @Test
   fun shareMessage_usesExactDownloadMessageWithoutInviteCode() {
     val expectedUrl =
-      "https://github.com/naushadtwo-art/video-dekho-paisa-kamao/releases/download/v1.0/app-debug.apk"
+      "https://naushadtwo-art.github.io/video-dekho-paisa-kamao/"
     assertEquals(expectedUrl, com.example.data.ShareAndInstallHelper.APP_SHARE_BASE_URL)
-    assertTrue(com.example.data.ShareAndInstallHelper.APP_SHARE_BASE_URL.endsWith(".apk"))
+    assertTrue(com.example.data.ShareAndInstallHelper.APP_SHARE_BASE_URL.startsWith("https://"))
     assertEquals(expectedUrl, com.example.data.ShareAndInstallHelper.buildReferralLink("VDPK9999"))
 
     val expectedMessage =
@@ -319,5 +319,25 @@ class ExampleUnitTest {
     assertFalse(url.contains("127.0.0.1"))
     assertFalse(url.contains("10.0.2.2"))
     assertTrue(com.example.data.YouTubeApiConfig.isProxyConfigured(url))
+  }
+
+  @Test
+  fun appUpdateChecker_comparesGitHubReleaseTagsCorrectly() {
+    assertEquals(
+      "https://api.github.com/repos/naushadtwo-art/video-dekho-paisa-kamao/releases/latest",
+      com.example.data.AppUpdateChecker.LATEST_RELEASE_API_URL,
+    )
+    assertEquals(
+      "https://naushadtwo-art.github.io/video-dekho-paisa-kamao/",
+      com.example.data.AppUpdateChecker.UPDATE_WEBSITE_URL,
+    )
+    assertFalse(com.example.data.AppUpdateChecker.isNewerVersion("v1.2", "29-12-2026 / Build 2"))
+    assertFalse(com.example.data.AppUpdateChecker.isNewerVersion("v1.1", "29-12-2026 / Build 2"))
+    assertTrue(com.example.data.AppUpdateChecker.isNewerVersion("v1.3", "29-12-2026 / Build 2"))
+    assertTrue(com.example.data.AppUpdateChecker.isNewerVersion("v1.2.1", "29-12-2026 / Build 2"))
+    assertTrue(com.example.data.AppUpdateChecker.isNewerVersion("v1.10", "v1.2"))
+    assertTrue(com.example.data.AppUpdateChecker.isNewerVersion("v2.0", "1.9.9"))
+    assertFalse(com.example.data.AppUpdateChecker.isNewerVersion("v1.3", "1.3"))
+    assertFalse(com.example.data.AppUpdateChecker.isNewerVersion("invalid-tag", "v1.2"))
   }
 }

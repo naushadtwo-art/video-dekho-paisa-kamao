@@ -347,4 +347,8 @@
     <string name="owner_panel_update_hint">Jab aap GitHub par naya APK daal dein, to yeh button dabayein. Sabhi purane users ke app par seedha Update maangega.</string>
     <string name="owner_panel_update_send_cta">Update Alert Bhejo</string>
     <string name="owner_panel_update_clear_cta">Update Alert Band Karo</string>
+    <string name="auto_update_dialog_title">Naya update aa gaya hai</string>
+    <string name="auto_update_dialog_message">Naya version (%1$s) uplabdh hai. Update karne ke liye Update Now button dabayein.</string>
+    <string name="auto_update_dialog_confirm">Update Now</string>
+    <string name="auto_update_dialog_later">Baad Me</string>
 </resources>

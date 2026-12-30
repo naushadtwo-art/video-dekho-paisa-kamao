@@ -33,10 +33,14 @@ import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -69,6 +73,7 @@ import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.AdMobManager
+import com.example.data.AppUpdateChecker
 import com.example.data.ConnectivityObserver
 import com.example.data.DeviceSecurityChecker
 import com.example.data.LocalRewardsStorage
@@ -111,6 +116,7 @@ import com.example.ui.screens.TasksScreen
 import com.example.ui.screens.VideosScreen
 import com.example.ui.screens.WalletScreen
 import com.example.ui.theme.GoldBright
+import com.example.ui.theme.GoldHighlight
 import com.example.ui.theme.VideoDekhoTheme
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
@@ -206,8 +212,19 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
     val isOnline by ConnectivityObserver.observeOnlineStatus(context)
         .collectAsStateWithLifecycle(initialValue = ConnectivityObserver.isCurrentlyOnline(context))
 
+    var availableUpdateTag by rememberSaveable { mutableStateOf<String?>(null) }
+    var updatePopupDismissed by rememberSaveable { mutableStateOf(false) }
+    var updateCheckedThisLaunch by rememberSaveable { mutableStateOf(false) }
+
     LaunchedEffect(isOnline) {
         viewModel.setOnlineStatus(isOnline)
+        if (isOnline && !updateCheckedThisLaunch) {
+            updateCheckedThisLaunch = true
+            val newerTag = AppUpdateChecker.checkLatestReleaseUpdate()
+            if (newerTag != null) {
+                availableUpdateTag = newerTag
+            }
+        }
     }
 
     LaunchedEffect(initialRefCode) {
@@ -1092,6 +1109,59 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
             onDismiss = {
                 viewModel.clearOwnerPanelFeedback()
                 showOwnerControlDialog = false
+            },
+        )
+    }
+
+    val latestTagForPopup = availableUpdateTag
+    if (isAppInteractive && latestTagForPopup != null && !updatePopupDismissed) {
+        AlertDialog(
+            onDismissRequest = { updatePopupDismissed = true },
+            containerColor = Color(0xFF141414),
+            titleContentColor = GoldHighlight,
+            textContentColor = Color(0xFFE5E7EB),
+            modifier = Modifier.testTag("auto_update_dialog"),
+            title = {
+                Text(
+                    text = stringResource(R.string.auto_update_dialog_title),
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.auto_update_dialog_message, latestTagForPopup),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (!AppUpdateChecker.openUpdateWebsite(context)) {
+                            viewModel.showInfoToast("Update website kholne ke liye browser install karein.")
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = GoldBright,
+                        contentColor = Color.Black,
+                    ),
+                    modifier = Modifier.testTag("auto_update_now_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.auto_update_dialog_confirm),
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { updatePopupDismissed = true },
+                    modifier = Modifier.testTag("auto_update_later_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.auto_update_dialog_later),
+                        color = Color(0xFFD1D5DB),
+                    )
+                }
             },
         )
     }
