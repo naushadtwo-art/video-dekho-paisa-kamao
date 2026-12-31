@@ -504,6 +504,8 @@ data class RewardsUiState(
     val adsWatchedCount: Int = 0,
     val totalAppVideoViews: Long = 0L,
     val totalAppAdViews: Long = 0L,
+    val totalUsersCount: Long = 0L,
+    val onlineUsersCount: Long = 0L,
     val searchQuery: String = "",
     val youtubeSearchQuery: String = "",
     val youtubeSearchState: YouTubeSearchUiState = YouTubeSearchUiState.Idle,
@@ -576,7 +578,7 @@ data class RewardsUiState(
         const val REWARDED_AD_COINS = 20
         const val AD_WATCH_REWARD_COINS = REWARDED_AD_COINS
         const val REWARDED_AD_COOLDOWN_MS = 30_000L
-        const val REWARDED_AD_BUTTON_LABEL = "Unlimited Ad Dekho, Har Ad Par 20 Coin Lo"
+        const val REWARDED_AD_BUTTON_LABEL = "20 Ad Dekho, Har Ad Par 20 Coin Lo"
         const val REWARDED_AD_UNAVAILABLE_MESSAGE = "Ad abhi nahi aaya, thodi der baad try karo"
         const val VIDEO_WATCH_REWARD_COINS = 0
         const val ADMOB_ESTIMATED_OWNER_RUPEES_PER_AD = 7

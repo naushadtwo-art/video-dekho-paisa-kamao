@@ -205,11 +205,13 @@ fun onGoogleSignInClicked(
 fun signOutUser(
     credentialManager: CredentialManager,
     scope: CoroutineScope,
+    onBeforeSignOut: (suspend () -> Unit)? = null,
     onComplete: () -> Unit = {},
 ) {
     scope.launch {
         withContext(NonCancellable) {
             try {
+                runCatching { onBeforeSignOut?.invoke() }
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")

@@ -503,7 +503,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `withdrawal requires valid unique pan matching names and owner approval before paid`() {
+  fun `withdrawal uses upi only signature and rejects invalid upi without deducting coins`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val storage = LocalRewardsStorage(context)
     storage.migrateToRealModeIfNeeded()
@@ -511,71 +511,25 @@ class ExampleRobolectricTest {
     val vm = RewardsViewModel(storage = storage, serverRepo = null, deviceHash = "hash_wd_test")
     assertEquals(1500, vm.uiState.value.userCoins)
 
-    // 1. Invalid/fake PAN rejected without deducting coins
-    vm.submitUserUpiWithdrawal(
-      upiId = "9876543210",
-      panNumber = "FAKEP1234F",
-      panHolderName = "Rahul Kumar",
-      bankOrUpiHolderName = "Rahul Kumar",
-      actorIdOverride = "uid_user_1",
-    )
+    // Invalid UPI rejected without deducting coins
+    vm.submitUserUpiWithdrawal(upiId = "abc")
     assertEquals(1500, vm.uiState.value.userCoins)
     assertTrue(vm.uiState.value.userWithdrawals.isEmpty())
 
-    // 2. Mismatched PAN vs Bank/UPI names rejected without creating withdrawal
-    vm.submitUserUpiWithdrawal(
-      upiId = "9876543210",
-      panNumber = "BNZPA1234K",
-      panHolderName = "Rahul Kumar",
-      bankOrUpiHolderName = "Amit Sharma",
-      actorIdOverride = "uid_user_1",
-    )
+    // Without server repo, valid UPI does not mutate local balance silently
+    vm.submitUserUpiWithdrawal(upiId = "9876543210")
     assertEquals(1500, vm.uiState.value.userCoins)
     assertTrue(vm.uiState.value.userWithdrawals.isEmpty())
-
-    // 3. Valid unique PAN + matching names creates PENDING_OWNER_APPROVAL (NOT Paid yet)
-    vm.submitUserUpiWithdrawal(
-      upiId = "9876543210",
-      panNumber = "BNZPA1234K",
-      panHolderName = "Rahul Kumar",
-      bankOrUpiHolderName = "rahul kumar",
-      actorIdOverride = "uid_user_1",
-    )
-    assertEquals(500, vm.uiState.value.userCoins)
-    assertEquals(1, vm.uiState.value.userWithdrawals.size)
-    val req = vm.uiState.value.userWithdrawals.first()
-    assertEquals(WithdrawalStatus.PENDING_OWNER_APPROVAL, req.status)
-    assertEquals("BN***1234K", req.maskedPan)
-
-    // 4. Reusing same PAN on a 2nd ID fails with exact error "Ye PAN pehle se use ho raha hai"
-    storage.saveUserWallet(1200, "")
-    val vm2 = RewardsViewModel(storage = storage, serverRepo = null, deviceHash = "hash_wd_test_2")
-    vm2.submitUserUpiWithdrawal(
-      upiId = "9123456789",
-      panNumber = "BNZPA1234K",
-      panHolderName = "Suresh Yadav",
-      bankOrUpiHolderName = "Suresh Yadav",
-      actorIdOverride = "uid_user_2",
-    )
-    assertEquals(DUPLICATE_PAN_ERROR, vm2.uiState.value.toastMessage)
-    assertEquals(1200, vm2.uiState.value.userCoins)
-
-    // 5. Owner approval changes status to APPROVED
-    vm.approveUserWithdrawalRequest(req.id, req.userId)
-    assertEquals(WithdrawalStatus.APPROVED, vm.uiState.value.userWithdrawals.first().status)
   }
 
   @Test
-  fun `wallet screen renders pan and holder name inputs without aadhaar and shows paid after owner approval`() {
+  fun `wallet screen hides pan and holder name inputs keeps upi box and shows paid after owner approval`() {
     val approvedRecord = UserWithdrawalRecord(
       id = "wd_approved_1",
       userId = "uid_1",
       coinsSpent = 1000,
       amountRupees = 10,
       upiId = "9876543210",
-      maskedPan = "BN*****34K",
-      panHolderName = "Rahul Kumar",
-      bankAccountHolderName = "Rahul Kumar",
       dateTimeText = "12 Dec, 10:30 AM",
       status = WithdrawalStatus.APPROVED,
     )
@@ -587,7 +541,7 @@ class ExampleRobolectricTest {
             userCoins = 1000,
             userWithdrawals = listOf(approvedRecord),
           ),
-          onUserWithdrawUpi = { _, _, _, _ -> },
+          onUserWithdrawUpi = { _ -> },
         )
       }
     }
@@ -597,21 +551,41 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("wallet_withdrawal_conversion_hint").assertIsDisplayed()
     composeTestRule.onNodeWithText("100 Coin = ₹1", substring = true).assertIsDisplayed()
     composeTestRule.onNodeWithTag("wallet_screen")
-      .performScrollToNode(hasTestTag("wallet_pan_input"))
-    composeTestRule.onNodeWithTag("wallet_pan_input").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("wallet_screen")
-      .performScrollToNode(hasTestTag("wallet_pan_name_input"))
-    composeTestRule.onNodeWithTag("wallet_pan_name_input").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("wallet_screen")
-      .performScrollToNode(hasTestTag("wallet_bank_name_input"))
-    composeTestRule.onNodeWithTag("wallet_bank_name_input").assertIsDisplayed()
+      .performScrollToNode(hasTestTag("wallet_user_upi_input"))
+    composeTestRule.onNodeWithTag("wallet_user_upi_input").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("wallet_pan_input").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("wallet_pan_name_input").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("wallet_bank_name_input").assertDoesNotExist()
 
     composeTestRule.onNodeWithText("Aadhaar Number", substring = true, ignoreCase = true).assertDoesNotExist()
     composeTestRule.onNodeWithText("Aadhaar Photo", substring = true, ignoreCase = true).assertDoesNotExist()
 
+    // Owner Contact box must NOT be visible before UPI withdrawal button is tapped
+    composeTestRule.onNodeWithTag("wallet_owner_contact_card").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("wallet_owner_whatsapp_button").assertDoesNotExist()
+
     composeTestRule.onNodeWithTag("wallet_screen")
       .performScrollToNode(hasTestTag("user_withdrawal_status_wd_approved_1"))
     composeTestRule.onNodeWithText("Paid • Owner ne Approve kiya", substring = true).assertIsDisplayed()
+
+    // Enter UPI and tap Withdraw -> Owner Contact box and WhatsApp button appear
+    composeTestRule.onNodeWithTag("wallet_screen")
+      .performScrollToNode(hasTestTag("wallet_user_upi_input"))
+    composeTestRule.onNodeWithTag("wallet_user_upi_input").performTextInput("9876543210@upi")
+    composeTestRule.onNodeWithTag("wallet_screen")
+      .performScrollToNode(hasTestTag("wallet_user_withdraw_button"))
+    composeTestRule.onNodeWithTag("wallet_user_withdraw_button").performClick()
+
+    composeTestRule.onNodeWithTag("wallet_screen")
+      .performScrollToNode(hasTestTag("wallet_owner_contact_card"))
+    composeTestRule.onNodeWithTag("wallet_owner_contact_card").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Owner Contact").assertIsDisplayed()
+    composeTestRule.onNodeWithText("WhatsApp Number: 8791502271").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("wallet_screen")
+      .performScrollToNode(hasTestTag("wallet_owner_whatsapp_button"))
+    composeTestRule.onNodeWithTag("wallet_owner_whatsapp_button").assertIsDisplayed()
+    composeTestRule.onNodeWithText("WhatsApp Par Owner Se Contact Karo").assertIsDisplayed()
   }
 
   @Test

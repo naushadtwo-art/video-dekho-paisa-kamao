@@ -7,6 +7,7 @@ import com.example.data.DeviceBindResult
 import com.example.data.LocalRewardsStorage
 import com.example.data.SecurityCheckResult
 import com.example.data.ServerRewardsRepository
+import com.example.data.ServerUserPresenceDoc
 import com.example.data.YouTubeSearchRepository
 import com.example.data.YouTubeSearchResponse
 import com.example.data.computeSha256Hash
@@ -92,6 +93,8 @@ class RewardsViewModel(
     private var activeYtVideoId: String? = null
     private var activeYtSessionUserCoins: Int = 0
     private var activeYtSessionOwnerCoins: Int = 0
+    private var latestPresenceEntries: List<ServerUserPresenceDoc> = emptyList()
+    private var adminSyncedTotalUsers: Long = 0L
 
     init {
         refreshSecurityCheck()
@@ -182,8 +185,35 @@ class RewardsViewModel(
                         storage?.saveRewardedCooldownUntil(0L)
                     }
                 }
+                recalculateLiveUserCounts(now)
                 delay(1000L)
             }
+        }
+    }
+
+    private fun recalculateLiveUserCounts(nowMs: Long = System.currentTimeMillis()) {
+        val online = latestPresenceEntries.count { doc ->
+            val ageMs = nowMs - doc.lastSeenMs
+            doc.online && ageMs in -60_000L..ServerRewardsRepository.ONLINE_WINDOW_MS
+        }.toLong()
+        val total = maxOf(adminSyncedTotalUsers, latestPresenceEntries.size.toLong())
+        _uiState.update { state ->
+            if (state.totalUsersCount == total && state.onlineUsersCount == online) {
+                state
+            } else {
+                state.copy(
+                    totalUsersCount = total,
+                    onlineUsersCount = online,
+                )
+            }
+        }
+    }
+
+    fun updateUserPresence(online: Boolean) {
+        val repo = serverRepo ?: return
+        if (safeCurrentUser() == null) return
+        viewModelScope.launch {
+            repo.updateUserPresence(online)
         }
     }
 
@@ -347,6 +377,8 @@ class RewardsViewModel(
         serverStreamsJob?.cancel()
         serverStreamsJob = null
         serverBound = false
+        latestPresenceEntries = emptyList()
+        adminSyncedTotalUsers = 0L
         storage?.clearDualAccountBlock()
         _uiState.update { state ->
             state.copy(
@@ -361,6 +393,8 @@ class RewardsViewModel(
                 userUpiId = "",
                 videosWatchedCount = 0,
                 adsWatchedCount = 0,
+                totalUsersCount = 0L,
+                onlineUsersCount = 0L,
                 transactions = emptyList(),
                 userWithdrawals = emptyList(),
                 myAdSubmissions = emptyList(),
@@ -647,7 +681,38 @@ class RewardsViewModel(
             flushPendingOwnerCoinEvents(repo)
         }
 
+        scope.launch {
+            repo.observeUserPresenceEntries()
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                }
+                .collect { entries ->
+                    latestPresenceEntries = entries
+                    recalculateLiveUserCounts()
+                }
+        }
+
+        scope.launch {
+            repo.observeRegisteredUsersCount()
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                }
+                .collect { exactTotal ->
+                    adminSyncedTotalUsers = exactTotal
+                    recalculateLiveUserCounts()
+                }
+        }
+
         if (repo.isVerifiedOwnerAdmin()) {
+            scope.launch {
+                repo.syncRegisteredUsersCountForAdmin()
+            }
             scope.launch {
                 repo.observeUnsettledOwnerCoinEventIds()
                     .catch { error ->
@@ -1580,10 +1645,6 @@ class RewardsViewModel(
 
     fun submitUserUpiWithdrawal(
         upiId: String,
-        panNumber: String,
-        panHolderName: String,
-        bankOrUpiHolderName: String,
-        actorIdOverride: String? = null,
     ) {
         val cleanUpi = upiId.trim()
         val isUpiHandle = cleanUpi.length >= 4 && cleanUpi.contains("@")
@@ -1591,31 +1652,6 @@ class RewardsViewModel(
         val isUpiPhone = digitsOnly.length == 10 && cleanUpi.all { it.isDigit() || it == ' ' || it == '+' || it == '-' }
         if (!isUpiHandle && !isUpiPhone) {
             _uiState.update { it.copy(toastMessage = "Sahi UPI Number (10 digit) ya UPI ID (name@upi) daalein") }
-            return
-        }
-
-        val cleanPan = normalizePanNumber(panNumber)
-        if (!isValidPanNumber(cleanPan)) {
-            _uiState.update { it.copy(toastMessage = "Sahi 10-digit PAN Card number daalein (jaise ABCDE1234F)") }
-            return
-        }
-
-        val cleanPanName = normalizeHolderName(panHolderName)
-        val cleanBankName = normalizeHolderName(bankOrUpiHolderName)
-        if (!isValidHolderName(cleanPanName)) {
-            _uiState.update { it.copy(toastMessage = "PAN card par likha poora naam daalein") }
-            return
-        }
-        if (!isValidHolderName(cleanBankName)) {
-            _uiState.update { it.copy(toastMessage = "Bank account / UPI par likha poora naam daalein") }
-            return
-        }
-        if (!doHolderNamesMatch(cleanPanName, cleanBankName)) {
-            _uiState.update {
-                it.copy(
-                    toastMessage = "PAN par likha naam aur Bank/UPI par likha naam match hona zaroori hai! Naam match na hone par withdrawal request nahi jayegi.",
-                )
-            }
             return
         }
 
@@ -1632,18 +1668,7 @@ class RewardsViewModel(
 
         val coinsToRedeem = RewardsUiState.USER_MIN_WITHDRAW_COINS
         val rupeesValue = RewardsUiState.USER_MIN_WITHDRAW_RUPEES
-        val panHash = computeSha256Hash("vdpk_pan:", cleanPan)
-        val maskedPan = maskPanNumber(cleanPan)
         val firebaseUser = safeCurrentUser()
-        val actorId = actorIdOverride?.takeIf { it.isNotBlank() }
-            ?: firebaseUser?.uid
-            ?: state.referralCode.ifBlank { "local_user" }
-
-        val existingLocalPanOwner = storage?.loadPanOwner(panHash)
-        if (!existingLocalPanOwner.isNullOrBlank() && existingLocalPanOwner != actorId) {
-            _uiState.update { it.copy(toastMessage = DUPLICATE_PAN_ERROR) }
-            return
-        }
 
         val repo = serverRepo
         if (repo == null || firebaseUser == null) {
@@ -1660,15 +1685,11 @@ class RewardsViewModel(
             _uiState.update { it.copy(isSubmittingWithdrawal = true) }
             val result = repo.submitUserUpiWithdrawal(
                 upiId = cleanUpi,
-                panNumber = cleanPan,
-                panHolderName = cleanPanName,
-                bankOrUpiHolderName = cleanBankName,
                 coinsToSpend = coinsToRedeem,
                 amountRupees = rupeesValue,
             )
             result.fold(
                 onSuccess = { serverWd ->
-                    storage?.savePanOwner(panHash, actorId)
                     _uiState.update { current ->
                         val updatedWd = (listOf(serverWd) + current.userWithdrawals).distinctBy { it.id }
                         val updatedOwnerQueue = (listOf(serverWd) + current.adminState.pendingUserRequests).distinctBy { it.id }
@@ -1685,14 +1706,8 @@ class RewardsViewModel(
                 },
                 onFailure = { err ->
                     val msg = err.localizedMessage.orEmpty()
-                    val displayMsg = if (msg.contains(DUPLICATE_PAN_ERROR, ignoreCase = true) ||
-                        msg.contains("PERMISSION_DENIED", ignoreCase = true)
-                    ) {
-                        if (msg.contains(DUPLICATE_PAN_ERROR, ignoreCase = true)) {
-                            DUPLICATE_PAN_ERROR
-                        } else {
-                            "Request server par verify nahi hui ($DUPLICATE_PAN_ERROR ya server rules check karein)"
-                        }
+                    val displayMsg = if (msg.contains("PERMISSION_DENIED", ignoreCase = true)) {
+                        "Request server par verify nahi hui — server rules check karein."
                     } else {
                         msg.ifBlank { "Withdrawal request fail hui — dobara check karein." }
                     }

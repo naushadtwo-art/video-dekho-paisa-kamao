@@ -86,11 +86,12 @@ service cloud.firestore {
         // Enforce 100 Coin = ₹1 server rate (1000 Coin = ₹10)
         data.amountRupees * 100 <= data.coinsSpent &&
         data.upiId is string && data.upiId.size() >= 4 && data.upiId.size() <= 100 &&
-        data.panHash is string && data.panHash.size() == 64 &&
-        data.maskedPan is string && data.maskedPan.size() == 10 &&
-        data.panHolderName is string && data.panHolderName.size() >= 2 && data.panHolderName.size() <= 100 &&
-        data.bankAccountHolderName is string && data.bankAccountHolderName.size() >= 2 && data.bankAccountHolderName.size() <= 100 &&
-        data.panHolderName.lower() == data.bankAccountHolderName.lower() &&
+        (!('panHash' in data) || (data.panHash is string && data.panHash.size() == 64)) &&
+        (!('maskedPan' in data) || (data.maskedPan is string && data.maskedPan.size() == 10)) &&
+        (!('panHolderName' in data) || (data.panHolderName is string && data.panHolderName.size() >= 2 && data.panHolderName.size() <= 100)) &&
+        (!('bankAccountHolderName' in data) || (data.bankAccountHolderName is string && data.bankAccountHolderName.size() >= 2 && data.bankAccountHolderName.size() <= 100)) &&
+        ((!('panHolderName' in data) && !('bankAccountHolderName' in data)) ||
+          (('panHolderName' in data) && ('bankAccountHolderName' in data) && data.panHolderName.lower() == data.bankAccountHolderName.lower())) &&
         !('aadhaar' in data) && !('aadhar' in data) && !('aadhaarNumber' in data) && !('aadhaarPhoto' in data) &&
         data.status in ['PENDING', 'PENDING_OWNER_APPROVAL', 'APPROVED', 'REJECTED'];
     }
@@ -252,14 +253,14 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
-      // 5. User UPI withdrawal requests (1000 Coin = ₹10 + unique PAN + name match + Owner approval)
+      // 5. User UPI withdrawal requests (1000 Coin = ₹10 + Owner approval)
       match /withdrawals/{withdrawalId} {
         allow get, list: if isOwner(userId) || isAdmin();
         allow create: if isOwner(userId) &&
           isValidId(withdrawalId) &&
           isValidUserWithdrawal(incoming(), userId) &&
           incoming().status == 'PENDING_OWNER_APPROVAL' &&
-          incoming().keys().hasAll(['userId', 'coinsSpent', 'amountRupees', 'upiId', 'panHash', 'maskedPan', 'panHolderName', 'bankAccountHolderName', 'status', 'createdAt']) &&
+          incoming().keys().hasAll(['userId', 'coinsSpent', 'amountRupees', 'upiId', 'status', 'createdAt']) &&
           incoming().keys().hasOnly(['userId', 'coinsSpent', 'amountRupees', 'upiId', 'panHash', 'maskedPan', 'panHolderName', 'bankAccountHolderName', 'status', 'createdAt']) &&
           isValidTimestamp(incoming().createdAt);
         allow update: if isAdmin() &&
@@ -277,7 +278,7 @@ service cloud.firestore {
         isValidId(requestId) &&
         isValidUserWithdrawal(incoming(), request.auth.uid) &&
         incoming().status == 'PENDING_OWNER_APPROVAL' &&
-        incoming().keys().hasAll(['userId', 'coinsSpent', 'amountRupees', 'upiId', 'panHash', 'maskedPan', 'panHolderName', 'bankAccountHolderName', 'status', 'createdAt']) &&
+        incoming().keys().hasAll(['userId', 'coinsSpent', 'amountRupees', 'upiId', 'status', 'createdAt']) &&
         incoming().keys().hasOnly(['userId', 'coinsSpent', 'amountRupees', 'upiId', 'panHash', 'maskedPan', 'panHolderName', 'bankAccountHolderName', 'status', 'createdAt']) &&
         isValidTimestamp(incoming().createdAt);
       allow update: if isAdmin() &&
@@ -286,10 +287,10 @@ service cloud.firestore {
         incoming().coinsSpent == existing().coinsSpent &&
         incoming().amountRupees == existing().amountRupees &&
         incoming().upiId == existing().upiId &&
-        incoming().panHash == existing().panHash &&
-        incoming().maskedPan == existing().maskedPan &&
-        incoming().panHolderName == existing().panHolderName &&
-        incoming().bankAccountHolderName == existing().bankAccountHolderName &&
+        incoming().get('panHash', null) == existing().get('panHash', null) &&
+        incoming().get('maskedPan', null) == existing().get('maskedPan', null) &&
+        incoming().get('panHolderName', null) == existing().get('panHolderName', null) &&
+        incoming().get('bankAccountHolderName', null) == existing().get('bankAccountHolderName', null) &&
         incoming().createdAt == existing().createdAt &&
         incoming().status in ['APPROVED', 'REJECTED'] &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedAt']) &&
@@ -574,6 +575,33 @@ service cloud.firestore {
         incoming().settled == true &&
         incoming().diff(existing()).affectedKeys().hasOnly(['settled', 'settledAt']) &&
         isValidTimestamp(incoming().settledAt);
+      allow delete: if false;
+    }
+
+    // 17. Zero-PII live presence & real user directory (used for Total User & live Online User counts)
+    match /userPresence/{userId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().userId is string && incoming().userId == request.auth.uid &&
+        incoming().online is bool &&
+        incoming().lastSeenMs is int && incoming().lastSeenMs >= 0 &&
+        incoming().keys().hasAll(['userId', 'online', 'lastSeenMs', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'online', 'lastSeenMs', 'updatedAt']) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow delete: if false;
+    }
+
+    // 17b. Real aggregate registered user count (written by verified admin, read by signed-in users)
+    match /userStats/{docId} {
+      allow get: if isSignedIn() && docId == 'live';
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        docId == 'live' &&
+        incoming().totalUsers is int && incoming().totalUsers >= 0 &&
+        incoming().keys().hasAll(['totalUsers', 'updatedAt']) &&
+        incoming().keys().hasOnly(['totalUsers', 'updatedAt']) &&
+        isValidTimestamp(incoming().updatedAt);
       allow delete: if false;
     }
   }

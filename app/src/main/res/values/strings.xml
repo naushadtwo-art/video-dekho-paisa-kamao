@@ -351,4 +351,15 @@
     <string name="auto_update_dialog_message">Naya version (%1$s) uplabdh hai. Update karne ke liye Update Now button dabayein.</string>
     <string name="auto_update_dialog_confirm">Update Now</string>
     <string name="auto_update_dialog_later">Baad Me</string>
+    <string name="header_total_user_count">Total User: %1$d</string>
+    <string name="header_online_user_count">Online User: %1$d</string>
+    <string name="wallet_owner_contact_title">Owner Contact</string>
+    <string name="wallet_owner_contact_intro">Agar paisa nahi nikal raha hai to Owner se contact karo.</string>
+    <string name="wallet_owner_contact_whatsapp_number">WhatsApp Number: 8791502271</string>
+    <string name="wallet_owner_contact_proof_heading">WhatsApp par ye proof bhejo:</string>
+    <string name="wallet_owner_contact_proof_1">1. Apni ID bhejo</string>
+    <string name="wallet_owner_contact_proof_2">2. Apne Wallet ka photo bhejo, kitne coin hain wo dikhna chahiye</string>
+    <string name="wallet_owner_contact_proof_3">3. Payment nahi nikal rahi hai, uska photo bhejo</string>
+    <string name="wallet_owner_contact_footer">Agar aapke coin ke paise bante hain to Owner aapko UPI karega.</string>
+    <string name="wallet_owner_contact_whatsapp_cta">WhatsApp Par Owner Se Contact Karo</string>
 </resources>

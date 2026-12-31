@@ -70,8 +70,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
 import com.example.data.AdMobManager
 import com.example.data.AppUpdateChecker
 import com.example.data.ConnectivityObserver
@@ -253,6 +257,34 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
     var showSettingsDialog by rememberSaveable { mutableStateOf(false) }
     var showOwnerPinDialog by rememberSaveable { mutableStateOf(false) }
     var showOwnerControlDialog by rememberSaveable { mutableStateOf(false) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isAppForeground by remember { mutableStateOf(true) }
+
+    DisposableEffect(lifecycleOwner, currentUser?.uid) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
+                    isAppForeground = true
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    isAppForeground = false
+                    viewModel.updateUserPresence(false)
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(currentUser?.uid, isAppForeground, isOnline) {
+        if (currentUser == null || !isOnline || !isAppForeground) return@LaunchedEffect
+        while (true) {
+            serverRepo?.updateUserPresence(true)
+            delay(ServerRewardsRepository.PRESENCE_HEARTBEAT_MS)
+        }
+    }
 
     // Track Verified Account Auth state changes cleanly
     DisposableEffect(firebaseReady) {
@@ -792,6 +824,8 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
                                         isLoggedIn = currentUser != null,
                                         onLoginClick = { showLoginPromptForWithdrawal = true },
                                         onSettingsClick = { showSettingsDialog = true },
+                                        totalUsersCount = uiState.totalUsersCount,
+                                        onlineUsersCount = uiState.onlineUsersCount,
                                     )
                                 }
 
@@ -943,15 +977,19 @@ private fun VideoDekhoApp(initialRefCode: String = "") {
 
                                         MainTab.WALLET -> WalletScreen(
                                             uiState = uiState,
-                                            onUserWithdrawUpi = { upi, pan, panName, bankName ->
+                                            onUserWithdrawUpi = { upi ->
                                                 requireSignInThenRun {
-                                                    viewModel.submitUserUpiWithdrawal(upi, pan, panName, bankName)
+                                                    viewModel.submitUserUpiWithdrawal(upi)
                                                 }
                                             },
                                             loggedInAccountLabel = formatLoggedInAccountLabel(currentUser),
                                             onSignOutClick = {
                                                 if (currentUser != null) {
-                                                    signOutUser(credentialManager, scope) { currentUser = null }
+                                                    signOutUser(
+                                                        credentialManager = credentialManager,
+                                                        scope = scope,
+                                                        onBeforeSignOut = { serverRepo?.updateUserPresence(false) },
+                                                    ) { currentUser = null }
                                                 } else {
                                                     showLoginPromptForWithdrawal = true
                                                 }

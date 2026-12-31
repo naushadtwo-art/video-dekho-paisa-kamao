@@ -192,6 +192,28 @@
         "settledAt": { "type": "string", "format": "date-time" }
       },
       "required": ["sourceUid", "ownerCoins", "userCoins", "sourceType", "settled", "createdAt"]
+    },
+    "UserPresence": {
+      "title": "UserPresence",
+      "description": "Zero-PII live presence record for counting real Total Users and Online Users.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID matching path userId" },
+        "online": { "type": "boolean", "description": "True while app is active in foreground" },
+        "lastSeenMs": { "type": "integer", "minimum": 0, "description": "Client epoch millis of last heartbeat" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "online", "lastSeenMs", "updatedAt"]
+    },
+    "UserStats": {
+      "title": "UserStats",
+      "description": "Aggregate real registered user count synced from /users by verified Owner.",
+      "type": "object",
+      "properties": {
+        "totalUsers": { "type": "integer", "minimum": 0 },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["totalUsers", "updatedAt"]
     }
   },
   "firestore": {
@@ -246,6 +268,14 @@
     "/ownerCoinEvents/{eventId}": {
       "schema": { "$ref": "#/entities/OwnerCoinEvent" },
       "description": "Automatic owner coin events settled into verified Owner wallet"
+    },
+    "/userPresence/{userId}": {
+      "schema": { "$ref": "#/entities/UserPresence" },
+      "description": "Zero-PII live online presence records for Total User and Online User counters"
+    },
+    "/userStats/{docId}": {
+      "schema": { "$ref": "#/entities/UserStats" },
+      "description": "Real registered totalUsers count synced by verified admin at userStats/live"
     }
   }
 }

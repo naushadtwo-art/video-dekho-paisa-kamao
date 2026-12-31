@@ -31,6 +31,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.AggregateSource
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -78,6 +79,23 @@ data class ServerWatchedVideo(
     val videoId: String = "",
     val coinsEarned: Long = 0L,
     @ServerTimestamp val watchedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ServerUserPresenceDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val online: Boolean = false,
+    val lastSeenMs: Long = 0L,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ServerUserStatsDoc(
+    val totalUsers: Long = 0L,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
 )
 
 @Keep
@@ -734,14 +752,10 @@ class ServerRewardsRepository(
     }
 
     /**
-     * User UPI withdrawal at strict 100 Coin = ₹1 (1000 Coin = ₹10) rate with mandatory unique PAN (1 PAN = 1 ID)
-     * and strict PAN holder name == Bank/UPI holder name verification. NO Aadhaar is ever requested.
+     * User UPI withdrawal at strict 100 Coin = ₹1 (1000 Coin = ₹10) rate.
      */
     suspend fun submitUserUpiWithdrawal(
         upiId: String,
-        panNumber: String,
-        panHolderName: String,
-        bankOrUpiHolderName: String,
         coinsToSpend: Int = com.example.model.RewardsUiState.USER_MIN_WITHDRAW_COINS,
         amountRupees: Int = com.example.model.RewardsUiState.USER_MIN_WITHDRAW_RUPEES,
     ): Result<UserWithdrawalRecord> {
@@ -754,29 +768,13 @@ class ServerRewardsRepository(
             val isUpiPhone = digitsOnly.length == 10 && cleanUpi.all { it.isDigit() || it == ' ' || it == '+' || it == '-' }
             require(isUpiHandle || isUpiPhone) { "Sahi UPI ID (name@upi) ya 10-digit UPI number daalein" }
 
-            val cleanPan = normalizePanNumber(panNumber)
-            require(isValidPanNumber(cleanPan)) { "Sahi 10-digit PAN Card number daalein (jaise ABCDE1234F)" }
-
-            val cleanPanName = normalizeHolderName(panHolderName)
-            val cleanBankName = normalizeHolderName(bankOrUpiHolderName)
-            require(isValidHolderName(cleanPanName)) { "PAN card par likha poora naam daalein" }
-            require(isValidHolderName(cleanBankName)) { "Bank account / UPI par likha poora naam daalein" }
-            require(doHolderNamesMatch(cleanPanName, cleanBankName)) {
-                "PAN par likha naam aur Bank/UPI par likha naam match hona zaroori hai!"
-            }
-
-            val panHash = computeSha256Hash("vdpk_pan:", cleanPan)
-            val maskedPan = maskPanNumber(cleanPan)
-
             val record = db.runTransaction { tx ->
                 val userRef = db.collection("users").document(uid)
-                val panRef = db.collection("panRegistry").document(panHash)
                 val wdRef = userRef.collection("withdrawals").document()
                 val queueRef = db.collection("withdrawalRequests").document(wdRef.id)
                 val txRef = userRef.collection("transactions").document()
 
                 val userSnap = tx.get(userRef)
-                val panSnap = tx.get(panRef)
 
                 if (!userSnap.exists()) {
                     throw IllegalStateException("User account server par nahi mila — dobara login karein.")
@@ -787,23 +785,6 @@ class ServerRewardsRepository(
                 val serverCoins = (userSnap.getLong("userCoins") ?: 0L).toInt()
                 if (serverCoins < coinsToSpend) {
                     throw IllegalStateException("Kam se kam $coinsToSpend Coin (₹$amountRupees) chahiye")
-                }
-
-                if (panSnap.exists()) {
-                    val existingOwner = panSnap.getString("ownerUid").orEmpty()
-                    if (existingOwner != uid) {
-                        throw IllegalStateException(DUPLICATE_PAN_ERROR)
-                    }
-                } else {
-                    tx.set(
-                        panRef,
-                        mapOf(
-                            "panHash" to panHash,
-                            "ownerUid" to uid,
-                            "maskedPan" to maskedPan,
-                            "createdAt" to FieldValue.serverTimestamp(),
-                        ),
-                    )
                 }
 
                 tx.update(
@@ -820,10 +801,6 @@ class ServerRewardsRepository(
                     "coinsSpent" to coinsToSpend.toLong(),
                     "amountRupees" to amountRupees.toLong(),
                     "upiId" to cleanUpi,
-                    "panHash" to panHash,
-                    "maskedPan" to maskedPan,
-                    "panHolderName" to cleanPanName,
-                    "bankAccountHolderName" to cleanBankName,
                     "status" to WithdrawalStatus.PENDING_OWNER_APPROVAL,
                     "createdAt" to FieldValue.serverTimestamp(),
                 )
@@ -834,7 +811,7 @@ class ServerRewardsRepository(
                     mapOf(
                         "userId" to uid,
                         "title" to "UPI Withdrawal Request",
-                        "subtitle" to "${maskUpiId(cleanUpi)} • PAN $maskedPan • Owner approval baaki",
+                        "subtitle" to "${maskUpiId(cleanUpi)} • Owner approval baaki",
                         "amountCoins" to coinsToSpend.toLong(),
                         "amountRupees" to amountRupees.toLong(),
                         "txType" to "WITHDRAWAL",
@@ -848,9 +825,6 @@ class ServerRewardsRepository(
                     coinsSpent = coinsToSpend,
                     amountRupees = amountRupees,
                     upiId = cleanUpi,
-                    maskedPan = maskedPan,
-                    panHolderName = cleanPanName,
-                    bankAccountHolderName = cleanBankName,
                     dateTimeText = formattedNow(),
                     status = WithdrawalStatus.PENDING_OWNER_APPROVAL,
                 )
@@ -2112,11 +2086,117 @@ class ServerRewardsRepository(
         }
     }
 
+    suspend fun updateUserPresence(online: Boolean): Result<Unit> {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(IllegalStateException("Google se login karna zaroori hai."))
+        val path = "userPresence/$uid"
+        return try {
+            db.collection("userPresence").document(uid)
+                .set(
+                    mapOf(
+                        "userId" to uid,
+                        "online" to online,
+                        "lastSeenMs" to System.currentTimeMillis().coerceAtLeast(0L),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeUserPresenceEntries(): Flow<List<ServerUserPresenceDoc>> = flow {
+        val uid = requireUserId()
+        val path = "userPresence"
+        emitAll(
+            db.collection("userPresence")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(
+                        ServerUserPresenceDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    )
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    emit(emptyList())
+                },
+        )
+    }
+
+    fun observeRegisteredUsersCount(): Flow<Long> = flow {
+        val uid = requireUserId()
+        val path = "userStats/live"
+        emitAll(
+            db.collection("userStats").document("live")
+                .snapshots()
+                .map { snap ->
+                    val doc = snap.toObject(
+                        ServerUserStatsDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    )
+                    (doc?.totalUsers ?: 0L).coerceAtLeast(0L)
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.GET, path)
+                    }
+                    emit(0L)
+                },
+        )
+    }
+
+    suspend fun syncRegisteredUsersCountForAdmin(): Result<Long> {
+        val path = "userStats/live"
+        return try {
+            if (!isVerifiedOwnerAdmin()) {
+                return Result.failure(SecurityException("Owner access required."))
+            }
+            val exactCount = db.collection("users")
+                .count()
+                .get(AggregateSource.SERVER)
+                .await()
+                .count
+                .coerceAtLeast(0L)
+            db.collection("userStats").document("live")
+                .set(
+                    mapOf(
+                        "totalUsers" to exactCount,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+                .await()
+            Result.success(exactCount)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
     private fun formattedNow(): String =
         SimpleDateFormat("dd MMM, hh:mm a", Locale.ENGLISH).format(Date())
 
     companion object {
         const val ADMIN_EMAIL = "naushadtwo@gmail.com"
+        const val ONLINE_WINDOW_MS = 2 * 60 * 1000L
+        const val PRESENCE_HEARTBEAT_MS = 45 * 1000L
 
         fun createOrNull(context: Context): ServerRewardsRepository? = runCatching {
             if (FirebaseApp.getApps(context).isEmpty() && FirebaseApp.initializeApp(context) == null) {

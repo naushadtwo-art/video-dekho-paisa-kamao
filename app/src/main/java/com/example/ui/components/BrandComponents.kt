@@ -90,6 +90,8 @@ fun BrandHeaderBar(
     isLoggedIn: Boolean = true,
     onLoginClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
+    totalUsersCount: Long = 0L,
+    onlineUsersCount: Long = 0L,
     modifier: Modifier = Modifier,
 ) {
     val walletDesc = stringResource(R.string.cd_wallet_balance)
@@ -105,16 +107,16 @@ fun BrandHeaderBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BrandLogoBadge(
-                size = 50.dp,
+                size = 44.dp,
                 borderWidth = 2.dp,
                 modifier = Modifier.testTag("header_logo"),
             )
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(8.dp))
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -124,8 +126,8 @@ fun BrandHeaderBar(
                     text = stringResource(R.string.app_name),
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 17.sp,
-                        lineHeight = 20.sp,
+                        fontSize = 15.sp,
+                        lineHeight = 18.sp,
                     ),
                     color = Color.White,
                     maxLines = 2,
@@ -136,11 +138,11 @@ fun BrandHeaderBar(
                     text = stringResource(R.string.app_tagline),
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontWeight = FontWeight.Medium,
-                        fontSize = 11.5.sp,
-                        lineHeight = 14.sp,
+                        fontSize = 10.5.sp,
+                        lineHeight = 13.sp,
                     ),
                     color = Color(0xFFE5E7EB),
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.testTag("header_app_tagline"),
                 )
@@ -173,6 +175,45 @@ fun BrandHeaderBar(
             }
 
             Surface(
+                color = Color(0xFF141414),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, Color(0xFF334155)),
+                modifier = Modifier.testTag("header_user_counts_badge"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.header_total_user_count, totalUsersCount),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 9.sp,
+                            lineHeight = 11.sp,
+                        ),
+                        color = Color(0xFFE5E7EB),
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.testTag("header_total_user_text"),
+                    )
+                    Text(
+                        text = stringResource(R.string.header_online_user_count, onlineUsersCount),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.sp,
+                            lineHeight = 11.sp,
+                        ),
+                        color = Color(0xFF4ADE80),
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.testTag("header_online_user_text"),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
+
+            Surface(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .clickable(onClick = onWalletClick)
@@ -183,21 +224,21 @@ fun BrandHeaderBar(
                 border = BorderStroke(1.5.dp, GoldBright),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AccountBalanceWallet,
                         contentDescription = null,
                         tint = EmeraldDeep,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(15.dp),
                     )
                     Text(
                         text = "${balanceCoins}c",
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 13.sp,
+                            fontSize = 12.5.sp,
                         ),
                         color = Color.Black,
                         maxLines = 1,

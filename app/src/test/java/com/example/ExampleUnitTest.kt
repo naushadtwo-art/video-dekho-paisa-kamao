@@ -31,7 +31,7 @@ class ExampleUnitTest {
     assertEquals(10, RewardsUiState.USER_MIN_WITHDRAW_RUPEES)
     assertEquals(20, RewardsUiState.REWARDED_AD_COINS)
     assertEquals(30_000L, RewardsUiState.REWARDED_AD_COOLDOWN_MS)
-    assertEquals("Unlimited Ad Dekho, Har Ad Par 20 Coin Lo", RewardsUiState.REWARDED_AD_BUTTON_LABEL)
+    assertEquals("20 Ad Dekho, Har Ad Par 20 Coin Lo", RewardsUiState.REWARDED_AD_BUTTON_LABEL)
     val state = RewardsUiState(userCoins = 1000)
     assertEquals(10, state.balanceRupees)
     assertTrue(state.canUserWithdraw)

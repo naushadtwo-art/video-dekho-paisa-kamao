@@ -7,11 +7,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,11 +22,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -53,25 +57,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.ShareAndInstallHelper
 import com.example.model.RewardTransaction
 import com.example.model.RewardsUiState
 import com.example.model.TransactionType
 import com.example.model.UserWithdrawalRecord
 import com.example.model.WithdrawalStatus
-import com.example.model.doHolderNamesMatch
-import com.example.model.isValidPanNumber
 import com.example.model.maskUpiId
-import com.example.model.normalizePanNumber
 import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldDeep
@@ -84,25 +85,19 @@ import com.example.ui.theme.OnGoldContainer
 @Composable
 fun WalletScreen(
     uiState: RewardsUiState,
-    onUserWithdrawUpi: (
-        upiId: String,
-        panNumber: String,
-        panHolderName: String,
-        bankOrUpiHolderName: String,
-    ) -> Unit,
+    onUserWithdrawUpi: (upiId: String) -> Unit,
     loggedInAccountLabel: String = "",
     onSignOutClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val coinProgress = (uiState.userCoins.toFloat() / RewardsUiState.USER_MIN_WITHDRAW_COINS.toFloat())
         .coerceIn(0f, 1f)
+    val context = LocalContext.current
     var userUpiInput by rememberSaveable(uiState.userUpiId) {
         mutableStateOf(uiState.userUpiId)
     }
-    var panInput by rememberSaveable { mutableStateOf("") }
-    var panNameInput by rememberSaveable { mutableStateOf("") }
-    var bankNameInput by rememberSaveable { mutableStateOf("") }
     var showUpiPlain by rememberSaveable { mutableStateOf(false) }
+    var showOwnerContactAfterWithdraw by rememberSaveable { mutableStateOf(false) }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -380,90 +375,6 @@ fun WalletScreen(
                             shape = RoundedCornerShape(14.dp),
                         )
 
-                        OutlinedTextField(
-                            value = panInput,
-                            onValueChange = { raw ->
-                                panInput = normalizePanNumber(raw).take(10)
-                            },
-                            label = { Text(stringResource(R.string.wallet_pan_label)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                            supportingText = {
-                                Text(
-                                    text = if (panInput.isEmpty() || isValidPanNumber(panInput)) {
-                                        "10-digit PAN Card (1 PAN = Sirf 1 ID)"
-                                    } else {
-                                        "Format: 5 letters + 4 digits + 1 letter (ABCDE1234F)"
-                                    },
-                                    color = if (panInput.isNotEmpty() && !isValidPanNumber(panInput)) {
-                                        Color(0xFFFCA5A5)
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("wallet_pan_input"),
-                            shape = RoundedCornerShape(14.dp),
-                        )
-
-                        OutlinedTextField(
-                            value = panNameInput,
-                            onValueChange = { panNameInput = it },
-                            label = { Text(stringResource(R.string.wallet_pan_name_label)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("wallet_pan_name_input"),
-                            shape = RoundedCornerShape(14.dp),
-                        )
-
-                        OutlinedTextField(
-                            value = bankNameInput,
-                            onValueChange = { bankNameInput = it },
-                            label = { Text(stringResource(R.string.wallet_bank_name_label)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("wallet_bank_name_input"),
-                            shape = RoundedCornerShape(14.dp),
-                        )
-
-                        if (panNameInput.isNotBlank() && bankNameInput.isNotBlank()) {
-                            val namesMatch = doHolderNamesMatch(panNameInput, bankNameInput)
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("wallet_name_match_status"),
-                                color = if (namesMatch) Color(0xFF0D2818) else Color(0xFF450A0A),
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (namesMatch) Color(0xFF25D366) else Color(0xFFF87171),
-                                ),
-                            ) {
-                                Text(
-                                    text = if (namesMatch) {
-                                        "PAN aur Bank/UPI par likha naam match ho gaya ✓"
-                                    } else {
-                                        "Naam match nahi ho raha! PAN aur Bank/UPI par ek hi naam hona chahiye."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (namesMatch) Color(0xFF86EFAC) else Color(0xFFFCA5A5),
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                )
-                            }
-                        }
-
-                        Text(
-                            text = stringResource(R.string.wallet_pan_rule_note),
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = GoldHighlight,
-                        )
-
                         Text(
                             text = stringResource(R.string.wallet_user_min_hint),
                             style = MaterialTheme.typography.bodySmall,
@@ -472,19 +383,14 @@ fun WalletScreen(
 
                         Button(
                             onClick = {
-                                onUserWithdrawUpi(
-                                    userUpiInput,
-                                    panInput,
-                                    panNameInput,
-                                    bankNameInput,
-                                )
+                                if (userUpiInput.isNotBlank()) {
+                                    showOwnerContactAfterWithdraw = true
+                                }
+                                onUserWithdrawUpi(userUpiInput)
                             },
                             enabled = !uiState.isSubmittingWithdrawal &&
                                 uiState.canUserWithdraw &&
-                                userUpiInput.isNotBlank() &&
-                                panInput.isNotBlank() &&
-                                panNameInput.isNotBlank() &&
-                                bankNameInput.isNotBlank(),
+                                userUpiInput.isNotBlank(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp)
@@ -513,6 +419,120 @@ fun WalletScreen(
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            if (showOwnerContactAfterWithdraw) {
+                item(key = "wallet_owner_contact_after_withdraw") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("wallet_owner_contact_card"),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, GoldBright),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SupportAgent,
+                                        contentDescription = null,
+                                        tint = GoldHighlight,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.wallet_owner_contact_title),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = GoldHighlight,
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(R.string.wallet_owner_contact_intro),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(R.string.wallet_owner_contact_whatsapp_number),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = GoldHighlight,
+                                )
+                                Text(
+                                    text = stringResource(R.string.wallet_owner_contact_proof_heading),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(R.string.wallet_owner_contact_proof_1),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = stringResource(R.string.wallet_owner_contact_proof_2),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = stringResource(R.string.wallet_owner_contact_proof_3),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = stringResource(R.string.wallet_owner_contact_footer),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = EmeraldBright,
+                                )
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                val prefill = buildString {
+                                    append("Namaste Owner, mera payment nahi nikal raha hai.\n")
+                                    append("Coins: ${uiState.userCoins}\n")
+                                    if (userUpiInput.isNotBlank()) {
+                                        append("UPI: ${userUpiInput.trim()}")
+                                    }
+                                }
+                                ShareAndInstallHelper.openWhatsAppChat(
+                                    context = context,
+                                    phone10Digits = ShareAndInstallHelper.OWNER_CONTACT_NUMBER,
+                                    message = prefill,
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("wallet_owner_whatsapp_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF25D366),
+                                contentColor = Color.Black,
+                            ),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Chat,
+                                contentDescription = null,
+                                tint = Color.Black,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.wallet_owner_contact_whatsapp_cta),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            )
                         }
                     }
                 }

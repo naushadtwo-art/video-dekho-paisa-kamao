@@ -295,6 +295,63 @@ test("User withdrawal enforces 100 Coin = ₹1 (1000 Coin = ₹10) rate, PAN, ma
       reviewedAt: now,
     })
   );
+
+  // UPI-only withdrawal (no PAN or holder names) succeeds for user & owner approval
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("withdrawals").doc("wd_upi_only").set({
+      userId: ALICE_UID,
+      coinsSpent: 1000,
+      amountRupees: 10,
+      upiId: "alice@upi",
+      status: "PENDING_OWNER_APPROVAL",
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("withdrawalRequests").doc("wd_upi_only").set({
+      userId: ALICE_UID,
+      coinsSpent: 1000,
+      amountRupees: 10,
+      upiId: "alice@upi",
+      status: "PENDING_OWNER_APPROVAL",
+      createdAt: now,
+    })
+  );
+  // Rate and Aadhaar guards still apply to UPI-only withdrawals
+  await assertFails(
+    aliceDb.collection("withdrawalRequests").doc("wd_upi_bad_rate").set({
+      userId: ALICE_UID,
+      coinsSpent: 1000,
+      amountRupees: 50,
+      upiId: "alice@upi",
+      status: "PENDING_OWNER_APPROVAL",
+      createdAt: now,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("withdrawalRequests").doc("wd_upi_aadhaar").set({
+      userId: ALICE_UID,
+      coinsSpent: 1000,
+      amountRupees: 10,
+      upiId: "alice@upi",
+      aadhaarNumber: "123456789012",
+      status: "PENDING_OWNER_APPROVAL",
+      createdAt: now,
+    })
+  );
+  // Non-owner cannot self-approve UPI-only withdrawal; verified owner can approve
+  await assertFails(
+    aliceDb.collection("withdrawalRequests").doc("wd_upi_only").update({
+      status: "APPROVED",
+      reviewedAt: now,
+    })
+  );
+  await assertSucceeds(
+    ownerPhoneDb.collection("withdrawalRequests").doc("wd_upi_only").update({
+      status: "APPROVED",
+      reviewedAt: now,
+    })
+  );
 });
 
 test("Admin config & withdrawals strictly restricted to verified owner email; no minimum limit", async () => {
@@ -1076,4 +1133,99 @@ test("companyAds supports placement, mediaUrl, durationDays (1/7/30), and expire
   );
   await assertFails(aliceDb.collection("companyAds").doc("ad_live_7d").update({ active: false }));
   await assertFails(aliceDb.collection("companyAds").doc("ad_live_7d").delete());
+});
+
+test("userPresence allows signed-in users to update only own presence and read live list", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+  const nowMs = Date.now() - 1000;
+
+  // Unauthenticated denied
+  await assertFails(unauthDb.collection("userPresence").get());
+  await assertFails(unauthDb.collection("userPresence").doc(ALICE_UID).set({
+    userId: ALICE_UID,
+    online: true,
+    lastSeenMs: nowMs,
+    updatedAt: now,
+  }));
+
+  // Owner writes own presence
+  await assertSucceeds(aliceDb.collection("userPresence").doc(ALICE_UID).set({
+    userId: ALICE_UID,
+    online: true,
+    lastSeenMs: nowMs,
+    updatedAt: now,
+  }));
+
+  // Owner updates own presence to offline
+  await assertSucceeds(aliceDb.collection("userPresence").doc(ALICE_UID).set({
+    userId: ALICE_UID,
+    online: false,
+    lastSeenMs: nowMs,
+    updatedAt: now,
+  }));
+
+  // Cross-user spoof, extra PII key, and delete denied
+  await assertFails(bobDb.collection("userPresence").doc(ALICE_UID).set({
+    userId: ALICE_UID,
+    online: false,
+    lastSeenMs: nowMs,
+    updatedAt: now,
+  }));
+  await assertFails(aliceDb.collection("userPresence").doc(ALICE_UID).set({
+    userId: ALICE_UID,
+    online: true,
+    lastSeenMs: nowMs,
+    email: "alice@example.com",
+    updatedAt: now,
+  }));
+  await assertFails(aliceDb.collection("userPresence").doc(ALICE_UID).delete());
+
+  // Future timestamp denied
+  await assertFails(aliceDb.collection("userPresence").doc(ALICE_UID).set({
+    userId: ALICE_UID,
+    online: true,
+    lastSeenMs: nowMs,
+    updatedAt: new Date(Date.now() + 60000),
+  }));
+
+  // Signed-in user can list presence docs for live Online User / Total User counts
+  await assertSucceeds(bobDb.collection("userPresence").get());
+});
+
+test("userStats/live is readable by signed-in users and writable strictly by verified Owner", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const realAdminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: "naushadtwo@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // Unauthenticated denied
+  await assertFails(unauthDb.collection("userStats").doc("live").get());
+
+  // Ordinary user cannot write or list
+  await assertFails(aliceDb.collection("userStats").doc("live").set({
+    totalUsers: 999,
+    updatedAt: now,
+  }));
+  await assertFails(aliceDb.collection("userStats").get());
+
+  // Admin writes real count
+  await assertSucceeds(realAdminDb.collection("userStats").doc("live").set({
+    totalUsers: 12,
+    updatedAt: now,
+  }));
+
+  // Negative count rejected
+  await assertFails(realAdminDb.collection("userStats").doc("live").set({
+    totalUsers: -1,
+    updatedAt: now,
+  }));
+
+  // Signed-in user can read live count
+  await assertSucceeds(aliceDb.collection("userStats").doc("live").get());
 });
